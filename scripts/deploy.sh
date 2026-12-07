@@ -27,6 +27,7 @@ deploy_page() {
   sed -E -i '' "s#\?v=dev#?v=$VER#g" "$D/index.html"
   # Module imports: every './x.js' gets the same version so each module loads exactly once.
   for f in "$D"/*.js; do sed -E -i '' "s#from '\./([a-z]+\.js)'#from './\1?v=$VER'#g" "$f"; done
+  "$HERE/scripts/pages.sh" "$D"
   cd "$WORK/site"
   git add -A countries
   if git diff --cached --quiet; then

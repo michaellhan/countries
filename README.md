@@ -38,5 +38,9 @@ Static ES modules in `site/` (no build step): `engine.js` (matching), `typing.js
 cumulative. Attempts sync to the `countries` Worker + D1 (`worker/`) under a random sync key.
 
 ## Deploy
+Each screen has its own URL (`/countries/stats/`, `route/`, `settings/`, `help/`, `standard/`,
+`regional/?region=africa`, `sequence/?part=3`, `abbreviations/`, `weakness/`, `cumulative/`); the deploy copies
+`index.html` into each folder via `scripts/pages.sh`, and `site/app.js` (PAGE, runPath, openPath) maps URL ↔ screen.
+
 `scripts/deploy.sh page` (copies `site/` into the GitHub Pages repo under `countries/`, versioning
 every asset by commit), `scripts/deploy.sh api` (Worker), `all` for both.

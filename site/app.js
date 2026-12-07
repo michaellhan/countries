@@ -13,6 +13,49 @@ const sec = (ms) => (ms == null || !isFinite(ms) ? '–' : (ms / 1000).toFixed(m
 const TABLE_GROUPS = [['Europe'], ['Asia'], ['Africa'], ['North America'], ['South America', 'Oceania']];
 const REGION_KEYS = ['Europe', 'Asia', 'Africa', 'North America', 'South America', 'Oceania'];
 
+// ---------- pages ----------
+// Every screen has its own URL under the site root (index.html sets <base href> to it). The deploy
+// copies index.html into each folder, so any of these URLs can be loaded, bookmarked or opened in a tab.
+const BASE = new URL('.', document.baseURI).pathname;
+const slug = (r) => r.toLowerCase().replace(/ /g, '-');
+const PAGE = { menu: '', stats: 'stats/', study: 'route/', settings: 'settings/', help: 'help/', pickRegion: 'regional/', pickChunk: 'sequence/' };
+const TITLE = { stats: 'Stats', study: 'Route', settings: 'Settings', help: 'Keys & rules', pickRegion: 'Regional practice', pickChunk: 'Sequence' };
+function runPath(o) {
+  if (o.drill) return o.drill === 'abbrev' ? 'abbreviations/' : 'weakness/';
+  if (o.mode === 'region') return 'regional/?region=' + slug(o.region);
+  if (o.mode === 'sequence') return 'sequence/?part=' + (o.chunk || 'full');
+  return o.mode + '/'; // standard/, cumulative/
+}
+function setPage(rel, title) {
+  document.title = title ? `${title} · Countries Speedrun` : 'Countries Speedrun Trainer';
+  const url = BASE + rel;
+  if (location.pathname + location.search + location.hash === url) return;
+  history[S.restoring ? 'replaceState' : 'pushState'](null, '', url);
+}
+// Open whatever the address bar points at (first load, back/forward).
+function openPath() {
+  S.restoring = true;
+  try {
+    const rel = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : '';
+    const seg = rel.split('/')[0] || { study: 'route' }[location.hash.slice(1)] || location.hash.slice(1); // old #stats links
+    const q = new URLSearchParams(location.search);
+    if (seg === 'regional' && q.get('region')) {
+      const r = REGION_KEYS.find((x) => slug(x) === q.get('region'));
+      if (r) return startQuiz({ mode: 'region', region: r });
+    }
+    if (seg === 'sequence' && q.get('part')) {
+      const n = q.get('part') === 'full' ? 0 : +q.get('part');
+      if (n === 0 || chunks()[n - 1]) return startQuiz({ mode: 'sequence', chunk: n });
+    }
+    if (seg === 'standard') return startQuiz({ mode: 'standard' });
+    if (seg === 'cumulative') return startQuiz(cumulativeCfg());
+    if (seg === 'abbreviations') return startDrill('abbrev');
+    if (seg === 'weakness') return startDrill('weak');
+    route(Object.keys(PAGE).find((v) => PAGE[v] === seg + '/') || 'menu');
+  } finally { S.restoring = false; }
+}
+window.addEventListener('popstate', () => S.data && openPath());
+
 // ---------- boot / derived state ----------
 async function boot() {
   const [data, mapData] = await Promise.all([
@@ -26,8 +69,7 @@ async function boot() {
   S.settings = loadSettings();
   S.attempts = await allAttempts();
   recompute();
-  const h = location.hash.slice(1);
-  route(['stats', 'study', 'settings', 'help'].includes(h) ? h : 'menu');
+  openPath();
   onSync(drawSync);
   drawSync(syncStatus());
   const r = await pull();
@@ -70,6 +112,10 @@ function recompute() {
   S.regionMs = {};
   for (const s of S.plan.steps) S.regionMs[S.C[s.i].region] = (S.regionMs[S.C[s.i].region] || 0) + s.ms;
 }
+function chunks() {
+  const n = S.plan.steps.length, size = Math.ceil(n / 8);
+  return Array.from({ length: 8 }, (_, k) => S.plan.steps.slice(k * size, (k + 1) * size)).filter((c) => c.length);
+}
 const regionTarget = (r) => (S.settings.targetSec * 1000 * S.regionMs[r]) / S.plan.ms;
 const regionIds = (r) => S.data.regions.find((x) => x.name === r).ids;
 const mastered = (r) => { const b = S.prs.regions[r]; return b && b.dur <= regionTarget(r) * S.settings.masteryFactor; };
@@ -84,10 +130,11 @@ function route(view, arg) {
   S.map.reset();
   document.getElementById('maphold').appendChild(S.map.svg);
   (VIEWS[view] || VIEWS.menu)(arg);
-  if (['menu', 'stats', 'study', 'settings', 'help'].includes(view)) history.replaceState(null, '', view === 'menu' ? location.pathname : '#' + view);
+  if (view in PAGE) setPage(PAGE[view], TITLE[view]);
   window.scrollTo(0, 0);
 }
 document.addEventListener('click', (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; // let the browser open links in a new tab
   const a = e.target.closest('[data-nav]');
   if (a) { e.preventDefault(); route(a.dataset.nav); }
   const m = e.target.closest('[data-key]');
@@ -106,13 +153,14 @@ const GLOBAL = { Escape: () => route('menu'), s: () => route('stats'), l: () => 
 
 // ---------- menu ----------
 const MODES = [
-  ['1', 'Standard', 'JetPunk rules: all 196, 15:00 countdown, map + tables. Your times and PRs.', () => startQuiz({ mode: 'standard' })],
-  ['2', 'Regional practice', 'One region at a time with run-accurate prefix collisions and a geographic route.', () => route('pickRegion')],
-  ['3', 'Abbreviations', 'Name shown, type its optimal type-in. Builds muscle memory for the shortest strings.', () => startDrill('abbrev')],
-  ['4', 'Sequence', 'Type the whole route in order, with hints when you stall. Full run or one segment.', () => route('pickChunk')],
-  ['5', 'Weakness', 'Your most-forgotten, slowest and error-prone countries, prompted on the map.', () => startDrill('weak')],
-  ['6', 'Cumulative', 'Mastered regions in route order plus the next one, until the full run is mastered.', () => startQuiz(cumulativeCfg())],
+  ['1', 'standard/', 'Standard', 'JetPunk rules: all 196, 15:00 countdown, map + tables. Your times and PRs.', () => startQuiz({ mode: 'standard' })],
+  ['2', 'regional/', 'Regional practice', 'One region at a time with run-accurate prefix collisions and a geographic route.', () => route('pickRegion')],
+  ['3', 'abbreviations/', 'Abbreviations', 'Name shown, type its optimal type-in. Builds muscle memory for the shortest strings.', () => startDrill('abbrev')],
+  ['4', 'sequence/', 'Sequence', 'Type the whole route in order, with hints when you stall. Full run or one segment.', () => route('pickChunk')],
+  ['5', 'weakness/', 'Weakness', 'Your most-forgotten, slowest and error-prone countries, prompted on the map.', () => startDrill('weak')],
+  ['6', 'cumulative/', 'Cumulative', 'Mastered regions in route order plus the next one, until the full run is mastered.', () => startQuiz(cumulativeCfg())],
 ];
+const modeCard = (k, href, name, desc) => `<a class="mode" href="${href}" data-key="${k}"><kbd>${k}</kbd><div><b>${name}</b><p>${desc}</p></div></a>`;
 function statCard(k, v, s = '', cls = '') { return `<div class="card ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`; }
 
 const VIEWS = {
@@ -129,27 +177,25 @@ const VIEWS = {
         ${statCard('Last standard', last ? (last.done ? fmt(last.dur) : last.sum.found + '/196') : '–', last ? new Date(last.ts).toLocaleDateString() : '')}
         ${statCard('Attempts', S.attempts.length, Object.values(S.cs).filter((c) => c.mastery >= 80).length + ' countries ≥80 mastery')}
       </div>
-      <div class="menu">${MODES.map(([k, n, d]) => `<div class="mode" data-key="${k}"><kbd>${k}</kbd><div><b>${n}</b><p>${d}</p></div></div>`).join('')}</div>
+      <div class="menu">${MODES.map(([k, h, n, d]) => modeCard(k, h, n, d)).join('')}</div>
       <p class="mute small" style="margin-top:18px">Keyboard only: press a number. In a run: <kbd>Enter</kbd> start · <kbd>Esc</kbd><kbd>Esc</kbd> give up · <kbd>Shift</kbd>+<kbd>Esc</kbd> instant restart · <kbd>Ctrl</kbd>+<kbd>H</kbd> hints. Answers match exactly like JetPunk's quiz (same 196 countries and accepted spellings).</p>`;
-    for (const [k, , , fn] of MODES) S.keys[k] = fn;
-    S.keys.Enter = MODES[0][3];
+    for (const [k, , , , fn] of MODES) S.keys[k] = fn;
+    S.keys.Enter = MODES[0][4];
   },
   pickRegion() {
     const ro = regionOrder();
     app.innerHTML = `<h1>Regional practice</h1><p class="mute">Countries earlier in your route are pre-guessed, so prefix collisions behave exactly as in a full run (e.g. <code>DR</code> is taken by the time you reach Africa). Target splits come from your route and the ${fmt(S.settings.targetSec * 1000)} target.</p>
-      <div class="sub">${REGION_KEYS.map((r, k) => { const b = S.prs.regions[r]; return `<div class="mode" data-key="${k + 1}"><kbd>${k + 1}</kbd><div><b>${r}</b><p>${regionIds(r).length} countries · target ${fmt(regionTarget(r))} · PR ${b ? fmt(b.dur) : '–'} ${mastered(r) ? '✓ mastered' : ''}</p></div></div>`; }).join('')}</div>
+      <div class="sub">${REGION_KEYS.map((r, k) => { const b = S.prs.regions[r]; return modeCard(k + 1, 'regional/?region=' + slug(r), r, `${regionIds(r).length} countries · target ${fmt(regionTarget(r))} · PR ${b ? fmt(b.dur) : '–'} ${mastered(r) ? '✓ mastered' : ''}`); }).join('')}</div>
       <p class="mute small">Route order: ${ro.join(' → ')}</p>`;
     REGION_KEYS.forEach((r, k) => (S.keys[String(k + 1)] = () => startQuiz({ mode: 'region', region: r })));
   },
   pickChunk() {
-    const n = S.plan.steps.length, size = Math.ceil(n / 8);
-    const chunks = Array.from({ length: 8 }, (_, k) => S.plan.steps.slice(k * size, (k + 1) * size)).filter((c) => c.length);
-    S.chunks = chunks;
+    const n = S.plan.steps.length;
     app.innerHTML = `<h1>Sequence training</h1><p class="mute">Type the route in order. Hints: <b>${S.settings.hints}</b> (change in settings; <kbd>Ctrl</kbd>+<kbd>H</kbd> toggles in a run). Out-of-order answers still count but are flagged.</p>
-      <div class="sub"><div class="mode" data-key="0"><kbd>0</kbd><div><b>Full route</b><p>${n} steps · ${S.plan.keys} keys</p></div></div>
-      ${chunks.map((c, k) => `<div class="mode" data-key="${k + 1}"><kbd>${k + 1}</kbd><div><b>Segment ${k + 1}</b><p>${esc(S.C[c[0].i].name)} → ${esc(S.C[c[c.length - 1].i].name)} · ${c.length} steps</p></div></div>`).join('')}</div>`;
+      <div class="sub">${modeCard(0, 'sequence/?part=full', 'Full route', `${n} steps · ${S.plan.keys} keys`)}
+      ${chunks().map((c, k) => modeCard(k + 1, 'sequence/?part=' + (k + 1), `Segment ${k + 1}`, `${esc(S.C[c[0].i].name)} → ${esc(S.C[c[c.length - 1].i].name)} · ${c.length} steps`)).join('')}</div>`;
     S.keys['0'] = () => startQuiz({ mode: 'sequence', chunk: 0 });
-    chunks.forEach((_, k) => (S.keys[String(k + 1)] = () => startQuiz({ mode: 'sequence', chunk: k + 1 })));
+    chunks().forEach((_, k) => (S.keys[String(k + 1)] = () => startQuiz({ mode: 'sequence', chunk: k + 1 })));
   },
   quiz() {},
   drill() {},
@@ -188,7 +234,7 @@ function startQuiz(o) {
   else if (o.mode === 'region') { active = new Set(regionIds(o.region)); title = o.region; meta.region = o.region; }
   else if (o.mode === 'cumulative') { active = new Set(o.regions.flatMap(regionIds)); title = 'Cumulative: ' + o.regions.join(' + '); meta.regions = o.regions; }
   else if (o.mode === 'sequence') {
-    const steps = o.chunk ? S.chunks[o.chunk - 1] : S.plan.steps;
+    const steps = o.chunk ? chunks()[o.chunk - 1] : S.plan.steps;
     active = new Set(steps.flatMap((s) => s.ids));
     title = o.chunk ? `Sequence — segment ${o.chunk}` : 'Sequence — full route';
     meta.chunk = o.chunk;
@@ -196,6 +242,7 @@ function startQuiz(o) {
   const first = Math.min(...[...active].map((i) => S.pos[i]));
   const pre = o.mode === 'standard' || (o.mode === 'sequence' && !o.chunk) ? [] : o.mode === 'sequence' ? S.C.map((c) => c.idx).filter((i) => !active.has(i) && S.pos[i] < first) : preBefore(active);
   route('quiz');
+  setPage(runPath(o), title);
   S.run = new QuizRun({ ...o, title, meta, active, pre, seconds: S.data.seconds });
 }
 
@@ -430,6 +477,7 @@ function startDrill(mode) {
     for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
   }
   route('drill');
+  setPage(runPath({ drill: mode }), mode === 'abbrev' ? 'Abbreviations' : 'Weakness');
   S.run = new DrillRun({ mode, items, cfgMode: mode });
 }
 
@@ -748,7 +796,7 @@ function renderStudy() {
     rows += `<tr><td class="r mute">${k}</td><td>${esc(st.ids.map((i) => S.C[i].name).join(' + '))}${S.pins[st.i] ? ' 📌' : ''}</td><td><code>${st.t}</code></td><td class="r">${st.k}</td><td class="mute small">${alts}</td><td class="small mute">${note}</td><td class="r">${sec(st.ms)}</td><td class="r"><span class="mastery-dot" style="color:${cs.found == null ? '#aaa' : heat(cs.mastery)}">${cs.found == null ? '–' : cs.mastery}</span></td></tr>`;
   }
   app.innerHTML = `<h1>Your route</h1>
-    <p class="mute">${S.plan.steps.length} steps, <b>${S.plan.keys}</b> keystrokes (full names: ${S.C.reduce((s, c) => s + (c.full?.length || 0), 0)}), predicted <b>${fmt(S.plan.ms)}</b> of pure typing at your measured speed. Order: geographic route by region (${regionOrder().join(' → ')}); type-ins re-ranked by your per-letter-pair latencies. <span class="small">* = needs another answer first.</span> Edit order and pins in <a href="#" data-nav="settings">settings</a>. <a href="data/countries.json" download>Download dataset (JSON)</a></p>
+    <p class="mute">${S.plan.steps.length} steps, <b>${S.plan.keys}</b> keystrokes (full names: ${S.C.reduce((s, c) => s + (c.full?.length || 0), 0)}), predicted <b>${fmt(S.plan.ms)}</b> of pure typing at your measured speed. Order: geographic route by region (${regionOrder().join(' → ')}); type-ins re-ranked by your per-letter-pair latencies. <span class="small">* = needs another answer first.</span> Edit order and pins in <a href="settings/" data-nav="settings">settings</a>. <a href="data/countries.json" download>Download dataset (JSON)</a></p>
     <div class="scroll" style="max-height:none"><table class="t"><tr><th class="r">#</th><th>Country</th><th>Type-in</th><th class="r">Keys</th><th>Alternatives</th><th>Constraint</th><th class="r">Predicted</th><th class="r">Mastery</th></tr>${rows}</table></div>`;
 }
 
