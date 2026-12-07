@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Countries Speedrun Trainer</title>
+<meta name="description" content="Train for a Countries of the World quiz speedrun: JetPunk-identical answer matching, optimal type-ins, sequence, regional and weakness drills, and analytics.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%233d9a4a'/><path d='M3 6h10M2.5 10h11M8 1c-3 4-3 10 0 14M8 1c3 4 3 10 0 14' stroke='white' fill='none'/></svg>">
+<link rel="stylesheet" href="style.css?v=dev">
+<link rel="preload" href="data/countries.json?v=dev" as="fetch" crossorigin>
+<link rel="preload" href="data/map.json?v=dev" as="fetch" crossorigin>
+<script src="/ph.js" async></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" data-nav="menu">Countries <span>Speedrun</span></a>
+  <nav>
+    <a href="#" data-nav="menu"><kbd>Esc</kbd> Menu</a>
+    <a href="#" data-nav="stats"><kbd>S</kbd> Stats</a>
+    <a href="#" data-nav="study"><kbd>L</kbd> Route</a>
+    <a href="#" data-nav="settings"><kbd>P</kbd> Settings</a>
+    <a href="#" data-nav="help"><kbd>?</kbd></a>
+    <span id="sync" class="sync" title="Sync"></span>
+  </nav>
+</header>
+<main id="app"><p class="loading">Loading…</p></main>
+<div id="maphold" hidden></div>
+<script type="module" src="app.js?v=dev"></script>
+</body>
+</html>

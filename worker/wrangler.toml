@@ -1,0 +1,16 @@
+name = "countries"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+
+# michael-han.com/countries/api: sync store for the countries speedrun trainer.
+# The page itself (/countries/) is GitHub Pages; only /countries/api* reaches this Worker.
+routes = [
+  { pattern = "www.michael-han.com/countries/api*", zone_name = "michael-han.com" },
+  { pattern = "michael-han.com/countries/api*", zone_name = "michael-han.com" },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "countries"
+database_id = "ce6140a5-0168-4278-8132-0d84d1a42e40"

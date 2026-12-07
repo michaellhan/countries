@@ -1,0 +1,23 @@
+{
+  "name": "countries",
+  "version": "1.0.0",
+  "description": "",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "build": "node tools/build-map.mjs && node tools/build-data.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "d3-geo": "^3.1.2",
+    "d3-geo-projection": "^4.0.1",
+    "topojson-client": "^3.1.0",
+    "topojson-simplify": "^3.0.3",
+    "world-atlas": "^2.0.2"
+  },
+  "private": true
+}
