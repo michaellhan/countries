@@ -83,7 +83,7 @@ svg.world .heat { stroke: #6a6a5a; }
 .rt li { height: 19px; font-size: 12px; line-height: 19px; padding: 0 8px; border-bottom: 1px solid #f0efe9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rt li.found { background: var(--green-bg); }
 .rt li.missed { background: var(--red-bg); color: #8a1f1f; }
-.rt li.off { color: #b8b5a8; }
+.rt li.off { color: #8d8a7f; }
 .hint { position: fixed; right: 16px; top: 64px; width: 250px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 18px rgba(0, 0, 0, .06); z-index: 5; }
 .hint .row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .hint .row:first-of-type { font-weight: 700; }
