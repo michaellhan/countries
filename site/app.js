@@ -130,7 +130,7 @@ function route(view, arg) {
   S.keys = {};
   S.map.clear();
   S.map.reset();
-  document.getElementById('maphold').appendChild(S.map.svg);
+  document.getElementById('maphold').appendChild(S.map.el);
   (VIEWS[view] || VIEWS.menu)(arg);
   if (view in PAGE) setPage(PAGE[view], TITLE[view]);
   window.scrollTo(0, 0);
@@ -290,7 +290,7 @@ class QuizRun {
         <div class="tables ${groups ? '' : 'cols1'}" id="tables" ${S.settings.showTables ? '' : 'hidden'}>${tables}</div>
       </div>
       <div class="hint ${this.mode === 'sequence' ? '' : 'hidden'}" id="hint"></div>`;
-    document.getElementById('mapwrap').appendChild(S.map.svg);
+    document.getElementById('mapwrap').appendChild(S.map.el);
     if (this.mode !== 'standard') {
       S.map.dim(this.active);
       for (const i of this.pre) S.map.set(i, 'found');
@@ -503,7 +503,7 @@ class DrillRun {
         </div>
         <div class="mapwrap" id="mapwrap"></div>
       </div>`;
-    document.getElementById('mapwrap').appendChild(S.map.svg);
+    document.getElementById('mapwrap').appendChild(S.map.el);
     this.box = document.getElementById('box');
     this.box.addEventListener('input', () => this.onInput());
     this.msgEl = document.getElementById('msg');
@@ -549,11 +549,11 @@ class DrillRun {
       this.showName(false);
       S.map.set(i, 'target');
       S.map.pulse(i);
-      S.map.fit([i, ...nearest(i, 6)], 40, 200);
+      S.map.fit([i, ...nearest(i, 6)], 40, 200, true);
     } else {
       document.getElementById('pname').textContent = c.name;
       S.map.set(i, 'target');
-      S.map.fit([i, ...nearest(i, 10)], 60, 300);
+      S.map.fit([i, ...nearest(i, 10)], 60, 300, true);
     }
     document.getElementById('prog').style.width = (100 * this.k) / this.items.length + '%';
   }
@@ -670,7 +670,7 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
     ${missed.length ? `<h3>Missed: shortest answers</h3><p>${missed.map((i) => `${esc(S.C[i].name)} <code>${S.stepOf[i].t}</code>`).join(' · ')}</p>` : ''}
     <h2>Biggest hesitations</h2>${hesTable(an)}
     </details>`;
-  document.getElementById('mapwrap').appendChild(S.map.svg);
+  document.getElementById('mapwrap').appendChild(S.map.el);
   if (a.mode !== 'standard') S.map.dim(new Set(a.active.map((id) => S.data.idx[id])));
   for (const e of an.ev) for (const i of e.ids) S.map.set(i, 'found');
   for (const i of missed) S.map.set(i, 'missed');
@@ -768,7 +768,7 @@ function renderStats() {
     <div class="scroll"><table class="t"><tr><th>When</th><th>Mode</th><th class="r">Found</th><th class="r">Time</th><th class="r">Keys</th><th class="r">Eff.</th><th class="r">WPM</th><th class="r">Mistakes</th></tr>
     ${[...A].reverse().slice(0, 200).map((a) => `<tr><td>${new Date(a.ts).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td><td>${a.mode}${a.meta?.region ? ' · ' + a.meta.region : a.meta?.chunk ? ' · seg ' + a.meta.chunk : ''}</td><td class="r">${a.sum.found}/${a.total}</td><td class="r">${fmt(a.dur)}</td><td class="r">${a.sum.keys ?? ''}</td><td class="r">${a.sum.eff != null ? pct(a.sum.eff) : a.sum.perfect != null ? pct(a.sum.perfect / Math.max(1, a.total)) + ' ✓' : ''}</td><td class="r">${a.sum.rawWpm != null ? a.sum.rawWpm.toFixed(0) : ''}</td><td class="r">${a.sum.bs != null ? a.sum.bs + (a.sum.col || 0) : ''}</td></tr>`).join('')}</table></div>
     `;
-  document.getElementById('mapwrap').appendChild(S.map.svg);
+  document.getElementById('mapwrap').appendChild(S.map.el);
   for (const c of cs) S.map.heat(c.i, c.found == null ? '#45484d' : heat(c.mastery));
 }
 const heat = (m) => `hsl(${Math.round(Math.max(0, Math.min(100, m)) * 1.2)}, 48%, ${46 + (100 - m) * 0.06}%)`;

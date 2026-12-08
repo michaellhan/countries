@@ -129,7 +129,16 @@ details.more summary:hover { color: var(--ink); }
 .startcover div { background: var(--panel); padding: 20px 28px; border-radius: 10px; text-align: center; box-shadow: 0 10px 40px rgba(0, 0, 0, .35); }
 .startcover kbd { color: var(--accent-ink); background: var(--accent); }
 .mapwrap { border-radius: 10px; overflow: hidden; background: var(--ocean); }
-svg.world { display: block; width: 100%; height: auto; cursor: zoom-in; }
+svg.world { display: block; width: 100%; height: auto; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.mapbox { position: relative; }
+.mapbox.zoomed svg.world { touch-action: none; }
+.mapbox.dragging svg.world { cursor: grabbing; }
+.mapbox.dragging svg.world .ctry { transition: none; }
+.mapctl { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; border-radius: 8px; overflow: hidden; background: rgba(44,46,49,.88); box-shadow: 0 0 0 1px #3a3c40; }
+.mapctl button { width: 30px; height: 30px; border: 0; background: none; color: var(--mute); font: 500 16px/1 var(--mono, inherit); cursor: pointer; padding: 0; }
+.mapctl button + button { border-top: 1px solid #3a3c40; }
+.mapctl button:hover { color: var(--ink); background: var(--raise); }
+.maptip { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 12px; box-shadow: 0 0 0 1px #3a3c40; }
 svg.world .ocean { fill: var(--ocean); }
 svg.world .other { fill: var(--other); stroke: var(--land-line); stroke-width: .35; vector-effect: non-scaling-stroke; }
 svg.world .ctry { fill: var(--land); stroke: var(--land-line); stroke-width: .5; vector-effect: non-scaling-stroke; transition: fill .25s var(--ease); }
