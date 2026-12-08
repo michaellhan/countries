@@ -179,14 +179,13 @@ const VIEWS = {
           ${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}
         </div>
         <h1 class="hero">${sel === 'all' ? 'Name all 196 countries.' : `Name the ${n} countries of ${sel}.`}</h1>
-        <p class="lede">The clock counts up until you've named them all, with no time limit. Type a country and it lights up on the map; the box clears itself. Answers are accepted exactly as on JetPunk's quiz.</p>
         <a class="startbar" href="${sel === 'all' ? 'standard/' : 'regional/?region=' + slug(sel)}" data-key="Enter"><span class="caret"></span>press <kbd>enter</kbd> to start</a>
         <p class="keyline">in a run: <kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
         ${runs ? `<p class="you">your best <b>${best ? fmt(best.dur) : sel === 'all' && p.standardCount ? p.standardCount.sum.found + ' / 196' : '–'}</b> <span>·</span> ${runs} run${runs === 1 ? '' : 's'} <span>·</span> <a href="stats/" data-nav="stats">stats</a></p>` : ''}
       </section>
       <section class="practice">
         <h2>Practice</h2>
-        <div class="modes">${MODES.filter(([k]) => ['3', '4', '5'].includes(k)).map(([k, h, nm, d]) => modeCard('mode:' + k, h, nm, d)).join('')}</div>
+        <div class="modes">${MODES.filter(([k]) => ['3', '4', '5'].includes(k)).map(([k, h, nm, d]) => `<a class="opt" href="${h}" data-key="mode:${k}" title="${d}">${nm.toLowerCase()}</a>`).join('')}</div>
       </section>`;
     for (const v of ['all', ...REGION_KEYS]) S.keys['sel:' + v] = () => { localStorage.setItem('ctr.homeSel', v); route('menu'); };
     for (const [k, , , , fn] of MODES) S.keys['mode:' + k] = fn;
@@ -291,7 +290,7 @@ class QuizRun {
       <div class="quizhead">
         <div class="timer" id="timer">${S.settings.timer === 'elapsed' ? clock(0) : fmt(this.seconds * 1000, false)}<span class="el" id="el">${S.settings.timer === 'elapsed' ? '' : '0.0'}</span></div>
         <div class="answer"><label for="box">Enter country's name here</label><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
-        <div class="status"><div><b id="count">0</b> / ${this.total} guessed</div><div class="mute small">${esc(this.title)}</div></div>
+        <div class="status"><div><b id="count">0</b> / ${this.total}</div></div>
         <div class="status" id="splitbox">${S.settings.showSplits ? '<div class="split" id="split"></div><div class="mute small" id="split2"></div>' : ''}</div>
       </div>
       <div class="msg" id="msg"></div>
