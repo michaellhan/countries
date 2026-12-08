@@ -193,14 +193,14 @@ const VIEWS = {
   },
   pickRegion() {
     const ro = regionOrder();
-    app.innerHTML = `<h1>Regional practice</h1><p class="mute">Countries earlier in your route are pre-guessed, so prefix collisions behave exactly as in a full run (e.g. <code>DR</code> is taken by the time you reach Africa). Target splits come from your route and the ${fmt(S.settings.targetSec * 1000)} target.</p>
+    app.innerHTML = `<h1>One continent</h1>
       <div class="sub">${REGION_KEYS.map((r, k) => { const b = S.prs.regions[r]; return modeCard('pick:' + k, 'regional/?region=' + slug(r), r, `${regionIds(r).length} countries · target ${fmt(regionTarget(r))} · PR ${b ? fmt(b.dur) : '–'} ${mastered(r) ? '✓ mastered' : ''}`); }).join('')}</div>
-      <p class="mute small">Route order: ${ro.join(' → ')}</p>`;
+      `;
     REGION_KEYS.forEach((r, k) => (S.keys['pick:' + k] = () => startQuiz({ mode: 'region', region: r, go: true })));
   },
   pickChunk() {
     const n = S.plan.steps.length;
-    app.innerHTML = `<h1>Sequence training</h1><p class="mute">Type the route in order. Hints: <b>${S.settings.hints}</b> (change in settings; <kbd>Ctrl</kbd>+<kbd>H</kbd> toggles in a run). Out-of-order answers still count but are flagged.</p>
+    app.innerHTML = `<h1>Route</h1>
       <div class="sub">${modeCard('part:0', 'sequence/?part=full', 'Full route', `${n} steps · ${S.plan.keys} keys`)}
       ${chunks().map((c, k) => modeCard('part:' + (k + 1), 'sequence/?part=' + (k + 1), `Segment ${k + 1}`, `${esc(S.C[c[0].i].name)} → ${esc(S.C[c[c.length - 1].i].name)} · ${c.length} steps`)).join('')}</div>`;
     S.keys['part:0'] = () => startQuiz({ mode: 'sequence', chunk: 0, go: true });
@@ -217,9 +217,9 @@ const VIEWS = {
       <div><kbd>esc</kbd> in a run: restart instantly (not saved)</div><div><kbd>shift</kbd> <kbd>esc</kbd> in a run: give up (saved)</div>
       <div><kbd>enter</kbd> or <kbd>r</kbd> after a run: play again</div><div><kbd>esc</kbd> anywhere else: home</div>
       <div><kbd>ctrl</kbd> <kbd>h</kbd> show or hide hints in a run</div><div><kbd>tab</kbd> in drills: skip and reveal</div></div>
-      <h2>Answer matching</h2><p>Identical to JetPunk's engine: your text is upper-cased, accents folded, spaces and punctuation removed. Each country's accepted patterns are prefix rules, so it is credited the instant the typed letters complete one, and every still-unnamed country that matches is credited at once (<code>CONGO</code> gets both Congos). The box clears itself. Because matching runs on every keystroke, a short answer can fire while you are typing a longer one: <code>NIGER</code> before <code>NIGERIA</code>, <code>GUINEA</code> before <code>GUINEA-BISSAU</code>, <code>DR</code> (Dominican Republic) before <code>DRC</code>, and <code>UK</code> inside <code>UKRAINE</code>. The route orders countries so this never costs you.</p>
-      <p>The type-ins come from computing, for every country, every shortest string its patterns accept, then checking each against all 196 patterns for prefix collisions. Your typing data (per-letter-pair latency) re-ranks equally short options; misspellings are only chosen when they save keys. Pin your own in settings.</p>
-      <p class="mute small">Map: Natural Earth (public domain). Data: <a href="data/countries.json">countries.json</a>.</p>`;
+      <h2>Answers</h2><p>Matched like JetPunk: case, accents, spaces and punctuation ignored. A country counts the moment you finish an accepted spelling, so short ones fire inside long ones (<code>NIGER</code> → <code>NIGERIA</code>, <code>UK</code> → <code>UKRAINE</code>). The route orders around this.</p>
+
+      <p class="mute small">Map: Natural Earth (public domain) · <a href="data/countries.json">dataset</a></p>`;
   },
 };
 
@@ -296,7 +296,7 @@ class QuizRun {
       <div class="msg" id="msg"></div>
       <p class="keyline run"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
       <div class="overlay">
-        <div class="startcover" id="cover"><div><b>${esc(this.title)}</b><br><span class="mute small">${this.total} countries${this.pre.length ? ` · ${this.pre.length} earlier route countries pre-guessed` : ''}</span><br><br>Press <kbd>Enter</kbd> to start</div></div>
+        <div class="startcover" id="cover"><div><b>${esc(this.title)}</b><br><br>press <kbd>enter</kbd> to start</div></div>
         <div class="mapwrap" id="mapwrap" ${S.settings.showMap ? '' : 'hidden'}></div>
         <div class="tables ${groups ? '' : 'cols1'}" id="tables" ${S.settings.showTables ? '' : 'hidden'}>${tables}</div>
       </div>
@@ -349,7 +349,7 @@ class QuizRun {
     this.hintShown = show;
     const vis = this.hintForce ?? (S.settings.hints === 'always' || (S.settings.hints === 'hesitate' && show));
     const next = this.steps.slice(this.expect, this.expect + 4);
-    this.hintEl.innerHTML = `<div class="mute small">Next in route (${this.expect + 1}/${this.steps.length})</div>` + (vis ? next.map((s) => `<div class="row"><span>${esc(s.ids.map((i) => S.C[i].name).join(' + '))}</span><code>${s.t}</code></div>`).join('') : '<div class="mute small">hidden — hints show after 1.5s idle (Ctrl+H)</div>');
+    this.hintEl.innerHTML = `<div class="mute small">Next (${this.expect + 1}/${this.steps.length})</div>` + (vis ? next.map((s) => `<div class="row"><span>${esc(s.ids.map((i) => S.C[i].name).join(' + '))}</span><code>${s.t}</code></div>`).join('') : '<div class="mute small">shows after 1.5 s idle</div>');
     if (vis && next[0]) S.map.pulse(next[0].i); else S.map.pulse(null);
   }
   key(e) {
@@ -500,11 +500,11 @@ class DrillRun {
   render() {
     const weak = this.mode === 'weak';
     app.innerHTML = `
-      <h1>${weak ? 'Weakness training' : 'Abbreviation training'} <span class="mute small">${this.items.length} items</span></h1>
+      <h1>${weak ? 'Weak spots' : 'Shortcuts'} <span class="mute small">${this.items.length} items</span></h1>
       <div class="drill">
         <div>
           <div class="prompt overlay">
-            <div class="startcover" id="cover"><div>${weak ? 'Name the highlighted country.' : 'Type the optimal type-in for each country.'}<br><span class="mute small">Run context on: earlier route countries count as guessed. <kbd>Tab</kbd> skips.</span><br><br>Press <kbd>Enter</kbd></div></div>
+            <div class="startcover" id="cover"><div>${weak ? 'Name the highlighted country.' : 'Type the shortest answer.'}<br><br>press <kbd>enter</kbd> to start</div></div>
             <div class="region" id="pregion"></div><div class="name" id="pname"></div>
             <div class="expect" id="pexpect"></div><div class="meta" id="pmeta"></div>
             <div class="answer" style="margin-top:14px"><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
@@ -650,8 +650,8 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
   S.keys = { Enter: retry, r: retry };
   const s = a.sum;
   if (cfg.drill) {
-    app.innerHTML = `<h1>${cfg.drill === 'weak' ? 'Weakness' : 'Abbreviation'} drill — ${s.found}/${s.total}</h1>
-      <div class="cards">${statCard('Perfect', pct(s.perfect / Math.max(1, s.total)), `${s.perfect} at route keystrokes`)}${statCard('Avg time', sec(s.avgMs), 'prompt → credit')}${statCard('Keys', s.keys, s.bs + ' backspaces')}${statCard('Duration', fmt(a.dur))}</div>
+    app.innerHTML = `<h1>${cfg.drill === 'weak' ? 'Weak spots' : 'Shortcuts'} — ${s.found}/${s.total}</h1>
+      <div class="cards">${statCard('Perfect', pct(s.perfect / Math.max(1, s.total)), `${s.perfect}/${s.total}`)}${statCard('Avg time', sec(s.avgMs))}${statCard('Keys', s.keys, s.bs ? s.bs + ' backspaces' : '')}${statCard('Duration', fmt(a.dur))}</div>
       <table class="t"><tr><th></th><th>Country</th><th>Typed</th><th>Route</th><th class="r">Time</th><th class="r">Keys</th></tr>
       ${a.items.map(([id, t0, tf, t1, k, bs, res, typed]) => { const c = S.C[S.data.idx[id]]; return `<tr><td class="log"><span class="r ${res}">${{ p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res]}</span></td><td>${esc(c.name)}</td><td><code>${esc(typed)}</code></td><td><code>${S.stepOf[c.idx].t}</code></td><td class="r">${sec(t1 - t0)}</td><td class="r">${k}${bs ? ` (${bs}⌫)` : ''}</td></tr>`; }).join('')}</table>
       <div class="again"><a class="startbar" href="${location.pathname}" data-key="Enter">press <kbd>enter</kbd> to go again</a><a href="./" data-nav="menu" class="home-link"><kbd>esc</kbd> home</a></div>`;
@@ -674,14 +674,14 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
     <details class="more"><summary>More stats</summary>
     <div class="cards">
       ${statCard('Time', fmt(a.dur), tgt ? `target ${fmt(tgt)} · ${a.dur <= tgt ? 'under' : '+' + fmt(a.dur - tgt)}` : '', tgt && a.done && a.dur <= tgt ? 'good' : '')}
-      ${statCard('Keystrokes', s.keys, `optimal ${s.opt} · ${s.bs} backspaces`)}
-      ${statCard('Efficiency', pct(s.eff), 'optimal keys ÷ keys typed', s.eff > 0.95 ? 'good' : '')}
-      ${statCard('Effective WPM', s.wpm.toFixed(0), `raw ${s.rawWpm.toFixed(0)} WPM while typing`)}
-      ${statCard('Recall gaps', sec(s.hes), `${sec(s.hes / Math.max(1, an.ev.length))} avg before first key`)}
-      ${statCard('Mistakes', s.bs + s.col + s.ooo, `${s.col} collisions${a.mode === 'sequence' ? ` · ${s.ooo} out of order` : ''}`)}
+      ${statCard('Keystrokes', s.keys, `best possible ${s.opt}`)}
+      ${statCard('Efficiency', pct(s.eff), '', s.eff > 0.95 ? 'good' : '')}
+      ${statCard('WPM', s.wpm.toFixed(0), `${s.rawWpm.toFixed(0)} while typing`)}
+      ${statCard('Thinking', sec(s.hes))}
+      ${statCard('Mistakes', s.bs + s.col + s.ooo)}
     </div>
     ${breakdownHtml(a, an, tgt)}
-    ${missed.length ? `<h3>Shortest answers for what you missed</h3><p>${missed.map((i) => `${esc(S.C[i].name)} <code>${S.stepOf[i].t}</code>`).join(' · ')}</p>` : ''}
+    ${missed.length ? `<h3>Missed: shortest answers</h3><p>${missed.map((i) => `${esc(S.C[i].name)} <code>${S.stepOf[i].t}</code>`).join(' · ')}</p>` : ''}
     <h2>Biggest hesitations</h2>${hesTable(an)}
     </details>`;
   document.getElementById('mapwrap').appendChild(S.map.svg);
@@ -692,16 +692,16 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
 
 function breakdownHtml(a, an, tgt) {
   const parts = [
-    ['Recall (gap before first key)', an.recall, '#e2b714'],
-    ['Typing optimal strings', an.optTyping, '#8cbf5f'],
-    ['Extra keys & corrections', an.extraTyping, '#ca4754'],
+    ['Thinking', an.recall, '#e2b714'],
+    ['Typing', an.optTyping, '#8cbf5f'],
+    ['Extra keys', an.extraTyping, '#ca4754'],
     ['Unfinished', an.tail, '#6b6e72'],
   ];
   const total = Math.max(a.dur, 1);
   const theo = S.plan.ms * (a.total / 196);
   return `<h2>Where the time went</h2><div class="breakdown">
     ${parts.map(([n, v, c]) => `<div>${n}</div><div class="bar"><i style="width:${(100 * v) / total}%;background:${c}"></i></div><div class="num r">${sec(v)}</div>`).join('')}
-    </div><p class="small mute">Theoretical minimum for this set at your measured speed with zero recall time: <b>${fmt(theo)}</b>${tgt ? ` · target ${fmt(tgt)} leaves ${sec(Math.max(0, tgt - theo))} for recall (${sec(Math.max(0, tgt - theo) / a.total)} per country)` : ''}. Your recall gaps averaged ${sec(an.recall / Math.max(1, an.ev.length))}.</p>`;
+    </div><p class="small mute">Fastest possible at your typing speed: <b>${fmt(theo)}</b></p>`;
 }
 
 function hesTable(an) {
@@ -750,13 +750,13 @@ function renderStats() {
     <h1>Stats</h1>
     <div class="cards">
       ${statCard('Standard PR', P.standard ? fmt(P.standard.dur) : '–', P.standard ? new Date(P.standard.ts).toLocaleDateString() : `best ${P.standardCount ? P.standardCount.sum.found + '/196' : '–'}`, P.standard && P.standard.dur <= target ? 'good' : '')}
-      ${statCard('Gap to ' + fmt(target), P.standard ? fmt(P.standard.dur - target) : '–', P.standard ? sec((P.standard.dur - target) / 196) + ' per country' : '')}
-      ${statCard('Your theoretical min', fmt(theo), `${S.plan.keys} keys at your measured speed, zero recall`)}
-      ${statCard('Avg last 5 complete', done.length ? fmt(avg((a) => a.dur, done.slice(-5))) : '–', `${Math.min(5, done.length)} runs`)}
-      ${statCard('Efficiency (last 5)', pct(avg((a) => a.sum.eff, recent)), 'optimal ÷ typed keys')}
-      ${statCard('Raw WPM (last 5)', avg((a) => a.sum.rawWpm, recent)?.toFixed(0) ?? '–', `effective ${avg((a) => a.sum.wpm, recent)?.toFixed(0) ?? '–'}`)}
-      ${statCard('Typing scale', S.model.scale.toFixed(2) + '×', 'vs. heuristic finger model (lower = faster)')}
-      ${statCard('Attempts', A.length, `${std.length} standard · ${done.length} complete`)}
+      ${statCard('Gap to ' + fmt(target), P.standard ? fmt(P.standard.dur - target) : '–')}
+      ${statCard('Fastest possible', fmt(theo), 'at your typing speed')}
+      ${statCard('Avg of last 5', done.length ? fmt(avg((a) => a.dur, done.slice(-5))) : '–')}
+      ${statCard('Efficiency', pct(avg((a) => a.sum.eff, recent)), 'last 5')}
+      ${statCard('WPM', avg((a) => a.sum.wpm, recent)?.toFixed(0) ?? '–', 'last 5')}
+
+      ${statCard('Runs', A.length)}
     </div>
     ${an ? `<h2>${ref === P.standard ? 'PR run' : 'Best/latest run'} vs target</h2>${breakdownHtml(ref, an, ref.mode === 'standard' ? target : null)}
       <h3>Pace</h3>${paceChart([
@@ -765,7 +765,7 @@ function renderStats() {
         { pts: [[0, 0], [target, 196]], color: '#8cbf5f', label: 'Target ' + fmt(target), dash: 1 },
         { pts: [[0, 0], [theo, 196]], color: '#6ea8d8', label: 'Theoretical (no recall)', dash: 1 },
       ], Math.max(ref.dur, target) * 1.05, 196)}
-      <h3>Hesitation points</h3>${hesTable(an)}` : '<p class="mute">No quiz runs yet. Press <kbd>1</kbd> on the menu for a standard run.</p>'}
+      <h3>Hesitation points</h3>${hesTable(an)}` : '<p class="mute">No runs yet.</p>'}
     <h2>Trend</h2>
     <div class="two"><div><h3>Standard completion time</h3>${trendChart(done.map((a) => a.dur), (v) => fmt(v))}</div><div><h3>Countries found per standard run</h3>${trendChart(std.map((a) => a.sum.found), (v) => String(Math.round(v)), '#2e9e46')}</div></div>
     <div class="two"><div><h3>Keystroke efficiency</h3>${trendChart(std.map((a) => a.sum.eff * 100), (v) => v.toFixed(0) + '%', '#6ea8d8')}</div><div><h3>Recall gaps per country</h3>${trendChart(std.filter((a) => a.ev.length).map((a) => a.sum.hes / a.ev.length), (v) => sec(v), '#d64545')}</div></div>
@@ -781,7 +781,7 @@ function renderStats() {
     <h2>History</h2>
     <div class="scroll"><table class="t"><tr><th>When</th><th>Mode</th><th class="r">Found</th><th class="r">Time</th><th class="r">Keys</th><th class="r">Eff.</th><th class="r">WPM</th><th class="r">Mistakes</th></tr>
     ${[...A].reverse().slice(0, 200).map((a) => `<tr><td>${new Date(a.ts).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td><td>${a.mode}${a.meta?.region ? ' · ' + a.meta.region : a.meta?.chunk ? ' · seg ' + a.meta.chunk : ''}</td><td class="r">${a.sum.found}/${a.total}</td><td class="r">${fmt(a.dur)}</td><td class="r">${a.sum.keys ?? ''}</td><td class="r">${a.sum.eff != null ? pct(a.sum.eff) : a.sum.perfect != null ? pct(a.sum.perfect / Math.max(1, a.total)) + ' ✓' : ''}</td><td class="r">${a.sum.rawWpm != null ? a.sum.rawWpm.toFixed(0) : ''}</td><td class="r">${a.sum.bs != null ? a.sum.bs + (a.sum.col || 0) : ''}</td></tr>`).join('')}</table></div>
-    <p class="mute small">Times: recall = gap from the previous credit to your first key; typing = first key to credit. Per-country targets split ${fmt(target)} by route keystrokes. Mastery mixes found-rate, speed vs target and error rate (recency-weighted).</p>`;
+    `;
   document.getElementById('mapwrap').appendChild(S.map.svg);
   for (const c of cs) S.map.heat(c.i, c.found == null ? '#45484d' : heat(c.mastery));
 }
@@ -806,7 +806,7 @@ function renderStudy() {
     rows += `<tr><td class="r mute">${k}</td><td>${esc(st.ids.map((i) => S.C[i].name).join(' + '))}${S.pins[st.i] ? ' 📌' : ''}</td><td><code>${st.t}</code></td><td class="r">${st.k}</td><td class="mute small">${alts}</td><td class="small mute">${note}</td><td class="r">${sec(st.ms)}</td><td class="r"><span class="mastery-dot" style="color:${cs.found == null ? '#aaa' : heat(cs.mastery)}">${cs.found == null ? '–' : cs.mastery}</span></td></tr>`;
   }
   app.innerHTML = `<h1>Your route</h1>
-    <p class="mute">${S.plan.steps.length} steps, <b>${S.plan.keys}</b> keystrokes (full names: ${S.C.reduce((s, c) => s + (c.full?.length || 0), 0)}), predicted <b>${fmt(S.plan.ms)}</b> of pure typing at your measured speed. Order: geographic route by region (${regionOrder().join(' → ')}); type-ins re-ranked by your per-letter-pair latencies. <span class="small">* = needs another answer first.</span> Edit order and pins in <a href="settings/" data-nav="settings">settings</a>. <a href="data/countries.json" download>Download dataset (JSON)</a></p>
+    <p class="mute">${S.plan.steps.length} steps · <b>${S.plan.keys}</b> keys · <b>${fmt(S.plan.ms)}</b> typing at your speed · * needs another answer first · <a href="settings/" data-nav="settings">edit</a></p>
     <div class="scroll" style="max-height:none"><table class="t"><tr><th class="r">#</th><th>Country</th><th>Type-in</th><th class="r">Keys</th><th>Alternatives</th><th>Constraint</th><th class="r">Predicted</th><th class="r">Mastery</th></tr>${rows}</table></div>`;
 }
 
@@ -818,25 +818,25 @@ function renderSettings() {
   app.innerHTML = `<h1>Settings</h1>
   <div class="form" id="form">
     <label>Target time (seconds)</label><input type="number" id="targetSec" min="30" max="900" value="${st.targetSec}">
-    <div class="help">1:47 = 107. Splits, mastery and per-country targets derive from it.</div>
+    <div class="help">1:47 = 107</div>
     <label>Main timer</label><select id="timer"><option value="countdown" ${st.timer === 'countdown' ? 'selected' : ''}>Count down from 15:00, ends at 0 (JetPunk)</option><option value="elapsed" ${st.timer === 'elapsed' ? 'selected' : ''}>Count up, no limit</option></select>
     <label>Show in runs</label><div class="row"><label><input type="checkbox" id="showSplits" ${st.showSplits ? 'checked' : ''}> live splits</label><label><input type="checkbox" id="showMap" ${st.showMap ? 'checked' : ''}> map</label><label><input type="checkbox" id="showTables" ${st.showTables ? 'checked' : ''}> tables</label></div>
     <label>Sequence hints</label><select id="hints">${['always', 'hesitate', 'never'].map((h) => `<option ${st.hints === h ? 'selected' : ''}>${h}</option>`).join('')}</select>
     <label>Run context in drills</label><label><input type="checkbox" id="contextual" ${st.contextual ? 'checked' : ''}> pre-guess countries earlier in the route</label>
-    <div class="help">Keeps prefix collisions identical to a real run (e.g. Niger is already named when you drill Nigeria).</div>
+
     <label>Drill size</label><input type="number" id="drillSize" min="5" max="196" value="${st.drillSize}">
     <label>Mastery threshold</label><input type="number" id="masteryFactor" step="0.1" min="1" max="4" value="${st.masteryFactor}">
-    <div class="help">A region counts as mastered for cumulative practice when its PR is within this multiple of its target split.</div>
+    <div class="help">PR within this × target counts as mastered</div>
     <label>Misspelling penalty (ms)</label><input type="number" id="unnaturalMs" min="0" max="2000" value="${st.unnaturalMs}">
-    <div class="help">How much faster a misspelled type-in must be predicted to be before the route uses it. 0 = pure speed.</div>
+    <div class="help">0 = always pick the fastest, even misspelled</div>
     <label>Region order</label><input type="text" id="regionOrder" value="${regionOrder().join(', ')}">
-    <div class="help">Comma-separated: ${REGION_KEYS.join(', ')}. Ignored when a custom sequence is set.</div>
+
     <label>Custom sequence</label><div><textarea id="sequence" rows="10">${esc(seqText)}</textarea><div class="row" style="margin-top:6px"><button id="saveSeq">Save sequence</button><button id="resetSeq">Reset to recommended</button><span class="err" id="seqErr"></span></div></div>
-    <div class="help">One country per line, in any accepted spelling (it is matched like a quiz answer). All 196 required.</div>
+    <div class="help">One per line, all 196</div>
     <label>Pinned type-ins</label><div><textarea id="pins" rows="4" placeholder="Kazakhstan = KAZASTAN">${esc(pinText)}</textarea><div class="row" style="margin-top:6px"><button id="savePins">Save pins</button><span class="err" id="pinErr"></span></div></div>
-    <div class="help">Force a type-in for a country (must be one of its valid strings, listed on the route page).</div>
+
     <label>Sync key</label><div><div class="row"><input type="text" id="key" value="${esc(syncKey())}" style="max-width:340px;font-family:var(--mono)"><button id="useKey">Use this key</button><button id="copyKey">Copy</button><button id="syncNow">Sync now</button></div><div class="err" id="keyErr"></div></div>
-    <div class="help">Attempts and settings sync to michael-han.com under this key. Paste the same key on another device to share history. Anyone with the key can read and write that history.</div>
+    <div class="help">Paste on another device to share history. Anyone with the key can edit it.</div>
     <label>Data</label><div class="row"><button id="export">Export attempts (JSON)</button><label class="row"><input type="file" id="import" accept="application/json"></label><button class="danger" id="wipe">Delete local data</button></div>
   </div>`;
   const $ = (id) => document.getElementById(id);
