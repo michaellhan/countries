@@ -8,6 +8,8 @@ const V = new URL(import.meta.url).searchParams.get('v') || 'dev';
 const app = document.getElementById('app');
 const S = { view: 'menu', run: null, keys: {} };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Run clock: always m:ss.t so the digits never jump as a minute passes.
+const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, '0')}`;
 const pct = (x) => (x == null || !isFinite(x) ? '–' : Math.round(x * 100) + '%');
 const sec = (ms) => (ms == null || !isFinite(ms) ? '–' : (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + 's');
 const TABLE_GROUPS = [['Europe'], ['Asia'], ['Africa'], ['North America'], ['South America', 'Oceania']];
@@ -177,7 +179,7 @@ const VIEWS = {
           ${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}
         </div>
         <h1 class="hero">${sel === 'all' ? 'Name all 196 countries.' : `Name the ${n} countries of ${sel}.`}</h1>
-        <p class="lede">Fifteen minutes on the clock. Type a country and it lights up on the map; the box clears itself. Answers are accepted exactly as on JetPunk's quiz.</p>
+        <p class="lede">The clock counts up until you've named them all, with no time limit. Type a country and it lights up on the map; the box clears itself. Answers are accepted exactly as on JetPunk's quiz.</p>
         <a class="startbar" href="${sel === 'all' ? 'standard/' : 'regional/?region=' + slug(sel)}" data-key="Enter"><span class="caret"></span>press <kbd>enter</kbd> to start</a>
         <p class="keyline">in a run: <kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
         ${runs ? `<p class="you">your best <b>${best ? fmt(best.dur) : sel === 'all' && p.standardCount ? p.standardCount.sum.found + ' / 196' : '–'}</b> <span>·</span> ${runs} run${runs === 1 ? '' : 's'} <span>·</span> <a href="stats/" data-nav="stats">stats</a></p>` : ''}
@@ -287,7 +289,7 @@ class QuizRun {
       : REGION_KEYS.filter((r) => regionIds(r).some((i) => this.active.has(i))).map((r) => `<div class="rt"><h4>${r}</h4><ol>${regionIds(r).filter((i) => this.active.has(i)).map((i) => `<li id="t-${S.C[i].id}"></li>`).join('')}</ol></div>`).join('');
     app.innerHTML = `
       <div class="quizhead">
-        <div class="timer" id="timer">${S.settings.timer === 'elapsed' ? '0.0' : fmt(this.seconds * 1000, false)}<span class="el" id="el">${S.settings.timer === 'elapsed' ? fmt(this.seconds * 1000, false) + ' limit' : '0.0'}</span></div>
+        <div class="timer" id="timer">${S.settings.timer === 'elapsed' ? clock(0) : fmt(this.seconds * 1000, false)}<span class="el" id="el">${S.settings.timer === 'elapsed' ? '' : '0.0'}</span></div>
         <div class="answer"><label for="box">Enter country's name here</label><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
         <div class="status"><div><b id="count">0</b> / ${this.total} guessed</div><div class="mute small">${esc(this.title)}</div></div>
         <div class="status" id="splitbox">${S.settings.showSplits ? '<div class="split" id="split"></div><div class="mute small" id="split2"></div>' : ''}</div>
@@ -333,10 +335,10 @@ class QuizRun {
   }
   tick() {
     const el = performance.now() - this.t0, left = this.seconds * 1000 - el;
-    if (left <= 0) return this.finish('time');
-    const main = S.settings.timer === 'elapsed' ? fmt(el) : fmt(Math.ceil(left / 1000) * 1000, false);
+    if (left <= 0 && S.settings.timer !== 'elapsed') return this.finish('time'); // counting up has no limit
+    const main = S.settings.timer === 'elapsed' ? clock(el) : fmt(Math.ceil(left / 1000) * 1000, false);
     if (main !== this.timerEl.data) this.timerEl.data = main;
-    const sub = S.settings.timer === 'elapsed' ? '' : fmt(el);
+    const sub = S.settings.timer === 'elapsed' ? (left <= 0 ? "past JetPunk's 15:00" : '') : fmt(el);
     if (sub !== this.elEl.textContent) this.elEl.textContent = sub;
     if (this.mode === 'sequence' && S.settings.hints === 'hesitate' && this.hintForce == null) {
       const show = el - this.lastAct > 1500;
@@ -818,7 +820,7 @@ function renderSettings() {
   <div class="form" id="form">
     <label>Target time (seconds)</label><input type="number" id="targetSec" min="30" max="900" value="${st.targetSec}">
     <div class="help">1:47 = 107. Splits, mastery and per-country targets derive from it.</div>
-    <label>Main timer</label><select id="timer"><option value="countdown" ${st.timer === 'countdown' ? 'selected' : ''}>Countdown (JetPunk)</option><option value="elapsed" ${st.timer === 'elapsed' ? 'selected' : ''}>Elapsed with tenths</option></select>
+    <label>Main timer</label><select id="timer"><option value="countdown" ${st.timer === 'countdown' ? 'selected' : ''}>Count down from 15:00, ends at 0 (JetPunk)</option><option value="elapsed" ${st.timer === 'elapsed' ? 'selected' : ''}>Count up, no limit</option></select>
     <label>Show in runs</label><div class="row"><label><input type="checkbox" id="showSplits" ${st.showSplits ? 'checked' : ''}> live splits</label><label><input type="checkbox" id="showMap" ${st.showMap ? 'checked' : ''}> map</label><label><input type="checkbox" id="showTables" ${st.showTables ? 'checked' : ''}> tables</label></div>
     <label>Sequence hints</label><select id="hints">${['always', 'hesitate', 'never'].map((h) => `<option ${st.hints === h ? 'selected' : ''}>${h}</option>`).join('')}</select>
     <label>Run context in drills</label><label><input type="checkbox" id="contextual" ${st.contextual ? 'checked' : ''}> pre-guess countries earlier in the route</label>

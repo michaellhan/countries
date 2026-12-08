@@ -30,7 +30,8 @@ export const DEFAULT_SETTINGS = {
   sequence: null, // null = recommended; else array of country ids
   pins: {}, // { countryId: 'TYPEIN' }
   unnaturalMs: 400,
-  timer: 'countdown', // countdown | elapsed
+  timer: 'elapsed', // elapsed (counts up, 15:00 limit) | countdown (JetPunk)
+  clockV: 2,
   showSplits: true,
   showTables: true,
   showMap: true,
@@ -41,8 +42,10 @@ export const DEFAULT_SETTINGS = {
   updated: 0,
 };
 
+// Settings saved before the clock switched to counting up keep 'countdown'; move them over once.
+const migrate = (o) => (o.clockV === 2 ? o : { ...o, timer: 'elapsed', clockV: 2 });
 export function loadSettings() {
-  try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(LS.settings) || '{}') }; } catch { return { ...DEFAULT_SETTINGS }; }
+  try { return { ...DEFAULT_SETTINGS, ...migrate(JSON.parse(localStorage.getItem(LS.settings) || '{}')) }; } catch { return { ...DEFAULT_SETTINGS }; }
 }
 export function saveSettings(s, { remote = true } = {}) {
   s.updated = Date.now();
@@ -150,7 +153,7 @@ export async function pull() {
       if (r.profile && page === 0) {
         const local = loadSettings();
         if (r.profile.updated > (local.updated || 0)) {
-          settings = { ...DEFAULT_SETTINGS, ...r.profile.data, updated: r.profile.updated };
+          settings = { ...DEFAULT_SETTINGS, ...migrate(r.profile.data), updated: r.profile.updated };
           localStorage.setItem(LS.settings, JSON.stringify(settings));
         } else if ((local.updated || 0) > r.profile.updated) scheduleProfilePush(local);
       }
