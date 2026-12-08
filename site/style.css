@@ -65,7 +65,8 @@ code { font: 500 1em var(--mono); color: var(--accent); }
 .modes { display: flex; justify-content: center; gap: 8px; }
 a.opt { text-decoration: none; font-size: 13.5px; }
 a.opt:hover { color: var(--accent); }
-.cfg { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; padding: 6px 10px; margin-bottom: 44px; border-radius: 8px; background: var(--panel); }
+.cfgwrap { text-align: center; margin: 4px 0 22px; }
+.cfg { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; padding: 6px 10px; border-radius: 8px; background: var(--panel); }
 .cfg i { width: 3px; height: 16px; margin: 0 8px; border-radius: 2px; background: var(--bg); }
 .opt { background: none; padding: 5px 9px; font-size: 12.5px; color: var(--mute); }
 .opt:hover { background: none; color: var(--ink); }

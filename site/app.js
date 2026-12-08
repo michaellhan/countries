@@ -163,33 +163,23 @@ const MODES = [
   ['6', 'cumulative/', 'Build up', 'Add a continent each time you master the last.', () => startQuiz(cumulativeCfg())],
 ];
 const modeCard = (id, href, name, desc) => `<a class="mode" href="${href}" data-key="${id}"><b>${name}</b><p>${desc}</p></a>`;
+function homeBar() {
+  const sel = homeSel();
+  const opt = (v, label) => `<button class="opt ${sel === v ? 'on' : ''}" data-key="sel:${v}">${label}</button>`;
+  return `<div class="cfgwrap"><div class="cfg" role="toolbar" aria-label="Quiz">${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}<i></i>${MODES.filter(([k]) => ['3', '4', '5'].includes(k)).map(([k, h, nm]) => `<a class="opt" href="${h}" data-key="mode:${k}">${nm.toLowerCase()}</a>`).join('')}</div></div>`;
+}
+function bindHomeBar() {
+  for (const v of ['all', ...REGION_KEYS]) S.keys['sel:' + v] = () => { localStorage.setItem('ctr.homeSel', v); route('menu'); };
+  for (const [k, , , , fn] of MODES) S.keys['mode:' + k] = fn;
+}
 const homeSel = () => { const r = localStorage.getItem('ctr.homeSel'); return REGION_KEYS.includes(r) ? r : 'all'; };
 function statCard(k, v, s = '', cls = '') { return `<div class="card ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`; }
 
 const VIEWS = {
+  // Home is the quiz itself (like Monkeytype): ready to type, picker bar on top.
   menu() {
-    const sel = homeSel(), p = S.prs;
-    const best = sel === 'all' ? p.standard : p.regions[sel];
-    const runs = S.attempts.filter((a) => (sel === 'all' ? a.mode === 'standard' : a.mode === 'region' && a.meta?.region === sel)).length;
-    const n = sel === 'all' ? 196 : regionIds(sel).length;
-    const opt = (v, label) => `<button class="opt ${sel === v ? 'on' : ''}" data-key="sel:${v}">${label}</button>`;
-    app.innerHTML = `
-      <section class="home">
-        <div class="cfg" role="toolbar" aria-label="Quiz">
-          ${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}
-        </div>
-        <h1 class="hero">${sel === 'all' ? 'Name all 196 countries.' : `Name the ${n} countries of ${sel}.`}</h1>
-        <a class="startbar" href="${sel === 'all' ? 'standard/' : 'regional/?region=' + slug(sel)}" data-key="Enter"><span class="caret"></span>press <kbd>enter</kbd> to start</a>
-        <p class="keyline">in a run: <kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
-        ${runs ? `<p class="you">your best <b>${best ? fmt(best.dur) : sel === 'all' && p.standardCount ? p.standardCount.sum.found + ' / 196' : '–'}</b> <span>·</span> ${runs} run${runs === 1 ? '' : 's'} <span>·</span> <a href="stats/" data-nav="stats">stats</a></p>` : ''}
-      </section>
-      <section class="practice">
-        <h2>Practice</h2>
-        <div class="modes">${MODES.filter(([k]) => ['3', '4', '5'].includes(k)).map(([k, h, nm, d]) => `<a class="opt" href="${h}" data-key="mode:${k}" title="${d}">${nm.toLowerCase()}</a>`).join('')}</div>
-      </section>`;
-    for (const v of ['all', ...REGION_KEYS]) S.keys['sel:' + v] = () => { localStorage.setItem('ctr.homeSel', v); route('menu'); };
-    for (const [k, , , , fn] of MODES) S.keys['mode:' + k] = fn;
-    S.keys.Enter = sel === 'all' ? MODES[0][4] : () => startQuiz({ mode: 'region', region: sel, go: true });
+    const sel = homeSel();
+    startQuiz(sel === 'all' ? { mode: 'standard', home: true } : { mode: 'region', region: sel, home: true });
   },
   pickRegion() {
     const ro = regionOrder();
@@ -213,7 +203,7 @@ const VIEWS = {
   settings() { renderSettings(); },
   help() {
     app.innerHTML = `<h1>Keys & rules</h1><div class="keys">
-      <div><kbd>enter</kbd> on the home page: start the selected quiz</div><div>Everything else on the home page: click</div>
+      <div>Home page: just start typing</div><div>Pick a continent or practice mode: click</div>
       <div><kbd>esc</kbd> in a run: restart instantly (not saved)</div><div><kbd>shift</kbd> <kbd>esc</kbd> in a run: give up (saved)</div>
       <div><kbd>enter</kbd> or <kbd>r</kbd> after a run: play again</div><div><kbd>esc</kbd> anywhere else: home</div>
       <div><kbd>ctrl</kbd> <kbd>h</kbd> show or hide hints in a run</div><div><kbd>tab</kbd> in drills: skip and reveal</div></div>
@@ -251,7 +241,7 @@ function startQuiz(o) {
   const first = Math.min(...[...active].map((i) => S.pos[i]));
   const pre = o.mode === 'standard' || (o.mode === 'sequence' && !o.chunk) ? [] : o.mode === 'sequence' ? S.C.map((c) => c.idx).filter((i) => !active.has(i) && S.pos[i] < first) : preBefore(active);
   route('quiz');
-  setPage(runPath(o), title);
+  if (o.home) { setPage('', null); bindHomeBar(); } else setPage(runPath(o), title);
   S.run = new QuizRun({ ...o, title, meta, active, pre, seconds: S.data.seconds });
 }
 
@@ -286,7 +276,7 @@ class QuizRun {
     const tables = groups
       ? groups.map((g) => `<div class="rt">${g.map((r) => `<h4>${r}</h4><ol>${regionIds(r).map((i) => `<li id="t-${S.C[i].id}"></li>`).join('')}</ol>`).join('')}</div>`).join('')
       : REGION_KEYS.filter((r) => regionIds(r).some((i) => this.active.has(i))).map((r) => `<div class="rt"><h4>${r}</h4><ol>${regionIds(r).filter((i) => this.active.has(i)).map((i) => `<li id="t-${S.C[i].id}"></li>`).join('')}</ol></div>`).join('');
-    app.innerHTML = `
+    app.innerHTML = `${this.cfg.home ? homeBar() : ''}
       <div class="quizhead">
         <div class="timer" id="timer">${S.settings.timer === 'elapsed' ? clock(0) : fmt(this.seconds * 1000, false)}<span class="el" id="el">${S.settings.timer === 'elapsed' ? '' : '0.0'}</span></div>
         <div class="answer"><label for="box">Enter country's name here</label><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="start typing"></div>
@@ -352,7 +342,7 @@ class QuizRun {
   }
   key(e) {
     if (!this.started) {
-      if (e.key === 'Escape') { e.preventDefault(); return route('menu'); }
+      if (e.key === 'Escape') { e.preventDefault(); return this.cfg.home ? undefined : route('menu'); }
       if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
       this.start(); // like Monkeytype: the clock starts on the first typed key
     }
