@@ -269,7 +269,7 @@ class QuizRun {
     this.expect = 0;
     this.ref = this.referencePace();
     this.render();
-    if (cfg.go) this.start();
+    this.box.focus();
   }
   referencePace() {
     // PR run to compare splits against: standard PR for full runs, best regional run for a region.
@@ -289,14 +289,13 @@ class QuizRun {
     app.innerHTML = `
       <div class="quizhead">
         <div class="timer" id="timer">${S.settings.timer === 'elapsed' ? clock(0) : fmt(this.seconds * 1000, false)}<span class="el" id="el">${S.settings.timer === 'elapsed' ? '' : '0.0'}</span></div>
-        <div class="answer"><label for="box">Enter country's name here</label><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
+        <div class="answer"><label for="box">Enter country's name here</label><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="start typing"></div>
         <div class="status"><div><b id="count">0</b> / ${this.total}</div></div>
         <div class="status" id="splitbox">${S.settings.showSplits ? '<div class="split" id="split"></div><div class="mute small" id="split2"></div>' : ''}</div>
       </div>
       <div class="msg" id="msg"></div>
       <p class="keyline run"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
       <div class="overlay">
-        <div class="startcover" id="cover"><div><b>${esc(this.title)}</b><br><br>press <kbd>enter</kbd> to start</div></div>
         <div class="mapwrap" id="mapwrap" ${S.settings.showMap ? '' : 'hidden'}></div>
         <div class="tables ${groups ? '' : 'cols1'}" id="tables" ${S.settings.showTables ? '' : 'hidden'}>${tables}</div>
       </div>
@@ -325,7 +324,6 @@ class QuizRun {
     this.ts = Date.now();
     this.lastKeyT = this.t0;
     this.lastAct = 0;
-    document.getElementById('cover').remove();
     this.box.disabled = false;
     this.box.focus();
     this.msg('');
@@ -354,9 +352,9 @@ class QuizRun {
   }
   key(e) {
     if (!this.started) {
-      if (e.key === 'Enter') { e.preventDefault(); this.start(); }
-      else if (e.key === 'Escape') route('menu');
-      return;
+      if (e.key === 'Escape') { e.preventDefault(); return route('menu'); }
+      if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+      this.start(); // like Monkeytype: the clock starts on the first typed key
     }
     if (this.over) return;
     if (e.key === 'Escape') { e.preventDefault(); return e.shiftKey ? this.finish('giveup') : this.restart(); }
@@ -470,7 +468,7 @@ function recordKey(run, e) {
 }
 
 // ---------- drills ----------
-function startDrill(mode, go = false) {
+function startDrill(mode) {
   const n = S.settings.drillSize;
   let items;
   if (mode === 'abbrev') {
@@ -483,7 +481,8 @@ function startDrill(mode, go = false) {
   }
   route('drill');
   setPage(runPath({ drill: mode }), mode === 'abbrev' ? 'Abbreviations' : 'Weakness');
-  S.run = new DrillRun({ mode, items, cfgMode: mode, go });
+  S.run = new DrillRun({ mode, items, cfgMode: mode });
+  S.run.start(); // after S.run is set: the clock loop stops when S.run is another run
 }
 
 class DrillRun {
@@ -495,7 +494,6 @@ class DrillRun {
     this.seg = { keys: 0, bs: 0, first: 0 };
     this.started = false; this.over = false; this.hintForce = false;
     this.render();
-    if (cfg.go) this.start();
   }
   render() {
     const weak = this.mode === 'weak';
@@ -504,7 +502,6 @@ class DrillRun {
       <div class="drill">
         <div>
           <div class="prompt overlay">
-            <div class="startcover" id="cover"><div>${weak ? 'Name the highlighted country.' : 'Type the shortest answer.'}<br><br>press <kbd>enter</kbd> to start</div></div>
             <div class="region" id="pregion"></div><div class="name" id="pname"></div>
             <div class="expect" id="pexpect"></div><div class="meta" id="pmeta"></div>
             <div class="answer" style="margin-top:14px"><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
@@ -526,7 +523,6 @@ class DrillRun {
     this.t0 = performance.now();
     this.ts = Date.now();
     this.lastKeyT = this.t0;
-    document.getElementById('cover').remove();
     this.box.disabled = false;
     this.box.focus();
     this.next();
