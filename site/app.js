@@ -160,42 +160,50 @@ const MODES = [
   ['5', 'weakness/', 'Weak spots', 'Your slowest and most-forgotten countries, on the map.', () => startDrill('weak')],
   ['6', 'cumulative/', 'Build up', 'Add a continent each time you master the last.', () => startQuiz(cumulativeCfg())],
 ];
-const modeCard = (k, href, name, desc) => `<a class="mode" href="${href}" data-key="${k}"><kbd>${k}</kbd><div><b>${name}</b><p>${desc}</p></div></a>`;
+const modeCard = (id, href, name, desc) => `<a class="mode" href="${href}" data-key="${id}"><b>${name}</b><p>${desc}</p></a>`;
+const homeSel = () => { const r = localStorage.getItem('ctr.homeSel'); return REGION_KEYS.includes(r) ? r : 'all'; };
 function statCard(k, v, s = '', cls = '') { return `<div class="card ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`; }
 
 const VIEWS = {
   menu() {
-    const p = S.prs, best = p.standard;
-    const runs = S.attempts.filter((a) => a.mode === 'standard').length;
+    const sel = homeSel(), p = S.prs;
+    const best = sel === 'all' ? p.standard : p.regions[sel];
+    const runs = S.attempts.filter((a) => (sel === 'all' ? a.mode === 'standard' : a.mode === 'region' && a.meta?.region === sel)).length;
+    const n = sel === 'all' ? 196 : regionIds(sel).length;
+    const opt = (v, label) => `<button class="opt ${sel === v ? 'on' : ''}" data-key="sel:${v}">${label}</button>`;
     app.innerHTML = `
       <section class="home">
-        <h1 class="hero">Name all 196 countries.</h1>
+        <div class="cfg" role="toolbar" aria-label="Quiz">
+          ${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}
+        </div>
+        <h1 class="hero">${sel === 'all' ? 'Name all 196 countries.' : `Name the ${n} countries of ${sel}.`}</h1>
         <p class="lede">Fifteen minutes on the clock. Type a country and it lights up on the map; the box clears itself. Answers are accepted exactly as on JetPunk's quiz.</p>
-        <a class="startbar" href="standard/" data-key="Enter"><span class="caret"></span>press <kbd>enter</kbd> to start</a>
-        <p class="keyline"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
-        ${runs ? `<p class="you">your best <b>${best ? fmt(best.dur) : p.standardCount.sum.found + ' / 196'}</b> <span>·</span> ${runs} run${runs === 1 ? '' : 's'} <span>·</span> <a href="stats/" data-nav="stats">stats</a></p>` : ''}
+        <a class="startbar" href="${sel === 'all' ? 'standard/' : 'regional/?region=' + slug(sel)}" data-key="Enter"><span class="caret"></span>press <kbd>enter</kbd> to start</a>
+        <p class="keyline">in a run: <kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
+        ${runs ? `<p class="you">your best <b>${best ? fmt(best.dur) : sel === 'all' && p.standardCount ? p.standardCount.sum.found + ' / 196' : '–'}</b> <span>·</span> ${runs} run${runs === 1 ? '' : 's'} <span>·</span> <a href="stats/" data-nav="stats">stats</a></p>` : ''}
       </section>
       <section class="practice">
         <h2>Practice</h2>
-        <div class="modes">${MODES.slice(1).map(([k, h, n, d]) => modeCard(k, h, n, d)).join('')}</div>
+        <div class="modes">${MODES.filter(([k]) => ['3', '4', '5'].includes(k)).map(([k, h, nm, d]) => modeCard('mode:' + k, h, nm, d)).join('')}</div>
       </section>`;
-    for (const [k, , , , fn] of MODES) S.keys[k] = fn;
-    S.keys.Enter = MODES[0][4];
+    for (const v of ['all', ...REGION_KEYS]) S.keys['sel:' + v] = () => { localStorage.setItem('ctr.homeSel', v); route('menu'); };
+    for (const [k, , , , fn] of MODES) S.keys['mode:' + k] = fn;
+    S.keys.Enter = sel === 'all' ? MODES[0][4] : () => startQuiz({ mode: 'region', region: sel, go: true });
   },
   pickRegion() {
     const ro = regionOrder();
     app.innerHTML = `<h1>Regional practice</h1><p class="mute">Countries earlier in your route are pre-guessed, so prefix collisions behave exactly as in a full run (e.g. <code>DR</code> is taken by the time you reach Africa). Target splits come from your route and the ${fmt(S.settings.targetSec * 1000)} target.</p>
-      <div class="sub">${REGION_KEYS.map((r, k) => { const b = S.prs.regions[r]; return modeCard(k + 1, 'regional/?region=' + slug(r), r, `${regionIds(r).length} countries · target ${fmt(regionTarget(r))} · PR ${b ? fmt(b.dur) : '–'} ${mastered(r) ? '✓ mastered' : ''}`); }).join('')}</div>
+      <div class="sub">${REGION_KEYS.map((r, k) => { const b = S.prs.regions[r]; return modeCard('pick:' + k, 'regional/?region=' + slug(r), r, `${regionIds(r).length} countries · target ${fmt(regionTarget(r))} · PR ${b ? fmt(b.dur) : '–'} ${mastered(r) ? '✓ mastered' : ''}`); }).join('')}</div>
       <p class="mute small">Route order: ${ro.join(' → ')}</p>`;
-    REGION_KEYS.forEach((r, k) => (S.keys[String(k + 1)] = () => startQuiz({ mode: 'region', region: r })));
+    REGION_KEYS.forEach((r, k) => (S.keys['pick:' + k] = () => startQuiz({ mode: 'region', region: r, go: true })));
   },
   pickChunk() {
     const n = S.plan.steps.length;
     app.innerHTML = `<h1>Sequence training</h1><p class="mute">Type the route in order. Hints: <b>${S.settings.hints}</b> (change in settings; <kbd>Ctrl</kbd>+<kbd>H</kbd> toggles in a run). Out-of-order answers still count but are flagged.</p>
-      <div class="sub">${modeCard(0, 'sequence/?part=full', 'Full route', `${n} steps · ${S.plan.keys} keys`)}
-      ${chunks().map((c, k) => modeCard(k + 1, 'sequence/?part=' + (k + 1), `Segment ${k + 1}`, `${esc(S.C[c[0].i].name)} → ${esc(S.C[c[c.length - 1].i].name)} · ${c.length} steps`)).join('')}</div>`;
-    S.keys['0'] = () => startQuiz({ mode: 'sequence', chunk: 0 });
-    chunks().forEach((_, k) => (S.keys[String(k + 1)] = () => startQuiz({ mode: 'sequence', chunk: k + 1 })));
+      <div class="sub">${modeCard('part:0', 'sequence/?part=full', 'Full route', `${n} steps · ${S.plan.keys} keys`)}
+      ${chunks().map((c, k) => modeCard('part:' + (k + 1), 'sequence/?part=' + (k + 1), `Segment ${k + 1}`, `${esc(S.C[c[0].i].name)} → ${esc(S.C[c[c.length - 1].i].name)} · ${c.length} steps`)).join('')}</div>`;
+    S.keys['part:0'] = () => startQuiz({ mode: 'sequence', chunk: 0, go: true });
+    chunks().forEach((_, k) => (S.keys['part:' + (k + 1)] = () => startQuiz({ mode: 'sequence', chunk: k + 1, go: true })));
   },
   quiz() {},
   drill() {},
@@ -204,7 +212,7 @@ const VIEWS = {
   settings() { renderSettings(); },
   help() {
     app.innerHTML = `<h1>Keys & rules</h1><div class="keys">
-      <div><kbd>enter</kbd> on the home page: start all 196</div><div><kbd>2</kbd>–<kbd>6</kbd> on the home page: practice modes</div>
+      <div><kbd>enter</kbd> on the home page: start the selected quiz</div><div>Everything else on the home page: click</div>
       <div><kbd>esc</kbd> in a run: restart instantly (not saved)</div><div><kbd>shift</kbd> <kbd>esc</kbd> in a run: give up (saved)</div>
       <div><kbd>enter</kbd> or <kbd>r</kbd> after a run: play again</div><div><kbd>esc</kbd> anywhere else: home</div>
       <div><kbd>ctrl</kbd> <kbd>h</kbd> show or hide hints in a run</div><div><kbd>tab</kbd> in drills: skip and reveal</div></div>
@@ -285,7 +293,7 @@ class QuizRun {
         <div class="status" id="splitbox">${S.settings.showSplits ? '<div class="split" id="split"></div><div class="mute small" id="split2"></div>' : ''}</div>
       </div>
       <div class="msg" id="msg"></div>
-      <p class="keyline run"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up <span>·</span> click the map to zoom</p>
+      <p class="keyline run"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
       <div class="overlay">
         <div class="startcover" id="cover"><div><b>${esc(this.title)}</b><br><span class="mute small">${this.total} countries${this.pre.length ? ` · ${this.pre.length} earlier route countries pre-guessed` : ''}</span><br><br>Press <kbd>Enter</kbd> to start</div></div>
         <div class="mapwrap" id="mapwrap" ${S.settings.showMap ? '' : 'hidden'}></div>
@@ -414,8 +422,8 @@ class QuizRun {
       const d = t - this.ref[this.found];
       this.splitEl.textContent = (d > 0 ? '+' : '−') + Math.abs(d / 1000).toFixed(1) + ' PR';
       this.splitEl.className = 'split ' + (d > 0 ? 'behind' : 'ahead');
-    } else this.splitEl.textContent = '';
-    this.split2El.textContent = `${dT > 0 ? '+' : '−'}${Math.abs(dT / 1000).toFixed(1)} vs ${fmt(S.settings.targetSec * 1000)} pace`;
+      this.split2El.textContent = `${dT > 0 ? '+' : '−'}${Math.abs(dT / 1000).toFixed(1)} vs ${fmt(S.settings.targetSec * 1000)} pace`;
+    }
   }
   restart() { const cfg = this.cfg; this.dispose(); S.run = null; startQuiz({ ...cfg, go: true }); }
   dispose() { this.over = true; S.map.pulse(null); }
@@ -645,7 +653,7 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
       <div class="cards">${statCard('Perfect', pct(s.perfect / Math.max(1, s.total)), `${s.perfect} at route keystrokes`)}${statCard('Avg time', sec(s.avgMs), 'prompt → credit')}${statCard('Keys', s.keys, s.bs + ' backspaces')}${statCard('Duration', fmt(a.dur))}</div>
       <table class="t"><tr><th></th><th>Country</th><th>Typed</th><th>Route</th><th class="r">Time</th><th class="r">Keys</th></tr>
       ${a.items.map(([id, t0, tf, t1, k, bs, res, typed]) => { const c = S.C[S.data.idx[id]]; return `<tr><td class="log"><span class="r ${res}">${{ p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res]}</span></td><td>${esc(c.name)}</td><td><code>${esc(typed)}</code></td><td><code>${S.stepOf[c.idx].t}</code></td><td class="r">${sec(t1 - t0)}</td><td class="r">${k}${bs ? ` (${bs}⌫)` : ''}</td></tr>`; }).join('')}</table>
-      <p class="mute small"><kbd>enter</kbd> or <kbd>r</kbd> again · <kbd>esc</kbd> home</p>`;
+      <div class="again"><a class="startbar" href="${location.pathname}" data-key="Enter">press <kbd>enter</kbd> to go again</a><a href="./" data-nav="menu" class="home-link"><kbd>esc</kbd> home</a></div>`;
     return;
   }
   const target = S.settings.targetSec * 1000;
@@ -654,8 +662,15 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
   const isRegionPR = a.mode === 'region' && a.done && (!prevPrs.regions[a.meta.region] || a.dur < prevPrs.regions[a.meta.region].dur);
   const tgt = a.mode === 'region' ? regionTarget(a.meta.region) : a.mode === 'standard' || (a.mode === 'sequence' && !a.meta.chunk) ? target : null;
   app.innerHTML = `
-    ${isPR || isRegionPR ? `<div class="banner pr">New personal record: ${fmt(a.dur)}</div>` : a.done ? `<div class="banner">Complete: ${fmt(a.dur)}</div>` : ''}
-    <h1>${esc(title || a.mode)} — ${s.found}/${a.total}${a.done ? '' : a.end === 'time' ? ' (time up)' : ' (gave up)'}</h1>
+    <div class="result">
+      <div class="big"><div class="k">${a.done ? (isPR || isRegionPR ? 'new best' : 'time') : a.end === 'time' ? 'time up' : 'gave up at'}</div><div class="v ${isPR || isRegionPR ? 'pr' : ''}">${fmt(a.dur)}</div></div>
+      <div class="big"><div class="k">found</div><div class="v">${s.found}<span>/${a.total}</span></div></div>
+      <div class="big small"><div class="k">${esc(title || a.mode)}</div><div class="v">${s.wpm.toFixed(0)}<span> wpm</span></div></div>
+    </div>
+    <div class="again"><a class="startbar" href="${location.pathname}${location.search}" data-key="Enter">press <kbd>enter</kbd> to play again</a><a href="./" data-nav="menu" class="home-link"><kbd>esc</kbd> home</a></div>
+    <div class="mapwrap" id="mapwrap"></div>
+    ${missed.length ? `<h2>Missed (${missed.length})</h2><p class="missed">${missed.map((i) => esc(S.C[i].name)).join(' · ')}</p>` : ''}
+    <details class="more"><summary>More stats</summary>
     <div class="cards">
       ${statCard('Time', fmt(a.dur), tgt ? `target ${fmt(tgt)} · ${a.dur <= tgt ? 'under' : '+' + fmt(a.dur - tgt)}` : '', tgt && a.done && a.dur <= tgt ? 'good' : '')}
       ${statCard('Keystrokes', s.keys, `optimal ${s.opt} · ${s.bs} backspaces`)}
@@ -665,10 +680,9 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
       ${statCard('Mistakes', s.bs + s.col + s.ooo, `${s.col} collisions${a.mode === 'sequence' ? ` · ${s.ooo} out of order` : ''}`)}
     </div>
     ${breakdownHtml(a, an, tgt)}
-    <div class="mapwrap" id="mapwrap" style="margin-top:14px"></div>
-    ${missed.length ? `<h2>Missed (${missed.length})</h2><p>${missed.map((i) => `<span style="color:var(--red)">${esc(S.C[i].name)}</span> <code class="mute small">${S.stepOf[i].t}</code>`).join(' · ')}</p>` : ''}
+    ${missed.length ? `<h3>Shortest answers for what you missed</h3><p>${missed.map((i) => `${esc(S.C[i].name)} <code>${S.stepOf[i].t}</code>`).join(' · ')}</p>` : ''}
     <h2>Biggest hesitations</h2>${hesTable(an)}
-    <p class="mute small" style="margin-top:14px"><kbd>enter</kbd> or <kbd>r</kbd> again · <kbd>esc</kbd> home</p>`;
+    </details>`;
   document.getElementById('mapwrap').appendChild(S.map.svg);
   if (a.mode !== 'standard') S.map.dim(new Set(a.active.map((id) => S.data.idx[id])));
   for (const e of an.ev) for (const i of e.ids) S.map.set(i, 'found');
