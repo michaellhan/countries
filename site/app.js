@@ -149,36 +149,36 @@ document.addEventListener('keydown', (e) => {
   const fn = S.keys[k] || GLOBAL[k];
   if (fn) { e.preventDefault(); fn(); }
 });
-const GLOBAL = { Escape: () => route('menu'), s: () => route('stats'), l: () => route('study'), p: () => route('settings'), '?': () => route('help') };
+const GLOBAL = { Escape: () => route('menu') };
 
 // ---------- menu ----------
 const MODES = [
-  ['1', 'standard/', 'Standard', 'JetPunk rules: all 196, 15:00 countdown, map + tables. Your times and PRs.', () => startQuiz({ mode: 'standard' })],
-  ['2', 'regional/', 'Regional practice', 'One region at a time with run-accurate prefix collisions and a geographic route.', () => route('pickRegion')],
-  ['3', 'abbreviations/', 'Abbreviations', 'Name shown, type its optimal type-in. Builds muscle memory for the shortest strings.', () => startDrill('abbrev')],
-  ['4', 'sequence/', 'Sequence', 'Type the whole route in order, with hints when you stall. Full run or one segment.', () => route('pickChunk')],
-  ['5', 'weakness/', 'Weakness', 'Your most-forgotten, slowest and error-prone countries, prompted on the map.', () => startDrill('weak')],
-  ['6', 'cumulative/', 'Cumulative', 'Mastered regions in route order plus the next one, until the full run is mastered.', () => startQuiz(cumulativeCfg())],
+  ['1', 'standard/', 'All countries', 'All 196, 15:00 on the clock.', () => startQuiz({ mode: 'standard', go: true })],
+  ['2', 'regional/', 'One continent', 'A single continent, with a target time.', () => route('pickRegion')],
+  ['3', 'abbreviations/', 'Shortcuts', 'See a country, type its shortest accepted answer.', () => startDrill('abbrev')],
+  ['4', 'sequence/', 'Route', 'Type the fastest order, with hints when you stall.', () => route('pickChunk')],
+  ['5', 'weakness/', 'Weak spots', 'Your slowest and most-forgotten countries, on the map.', () => startDrill('weak')],
+  ['6', 'cumulative/', 'Build up', 'Add a continent each time you master the last.', () => startQuiz(cumulativeCfg())],
 ];
 const modeCard = (k, href, name, desc) => `<a class="mode" href="${href}" data-key="${k}"><kbd>${k}</kbd><div><b>${name}</b><p>${desc}</p></div></a>`;
 function statCard(k, v, s = '', cls = '') { return `<div class="card ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`; }
 
 const VIEWS = {
   menu() {
-    const p = S.prs, target = S.settings.targetSec * 1000;
-    const best = p.standard;
-    const last = [...S.attempts].reverse().find((a) => a.mode === 'standard');
+    const p = S.prs, best = p.standard;
+    const runs = S.attempts.filter((a) => a.mode === 'standard').length;
     app.innerHTML = `
-      <h1>Countries of the World — speedrun trainer</h1>
-      <div class="cards">
-        ${statCard('Standard PR', best ? fmt(best.dur) : p.standardCount ? p.standardCount.sum.found + '/196' : '–', best ? `${best.sum.keys} keys · ${pct(best.sum.eff)} eff` : 'no full run yet', best && best.dur <= target ? 'good' : '')}
-        ${statCard('Target', fmt(target), best ? `gap ${fmt(best.dur - target)}` : `${(target / 196).toFixed(0)} ms per country`)}
-        ${statCard('Route floor', S.plan.keys + ' keys', `${fmt(S.plan.ms)} pure typing at your speed`)}
-        ${statCard('Last standard', last ? (last.done ? fmt(last.dur) : last.sum.found + '/196') : '–', last ? new Date(last.ts).toLocaleDateString() : '')}
-        ${statCard('Attempts', S.attempts.length, Object.values(S.cs).filter((c) => c.mastery >= 80).length + ' countries ≥80 mastery')}
-      </div>
-      <div class="menu">${MODES.map(([k, h, n, d]) => modeCard(k, h, n, d)).join('')}</div>
-      <p class="mute small" style="margin-top:18px">Keyboard only: press a number. In a run: <kbd>Enter</kbd> start · <kbd>Esc</kbd><kbd>Esc</kbd> give up · <kbd>Shift</kbd>+<kbd>Esc</kbd> instant restart · <kbd>Ctrl</kbd>+<kbd>H</kbd> hints. Answers match exactly like JetPunk's quiz (same 196 countries and accepted spellings).</p>`;
+      <section class="home">
+        <h1 class="hero">Name all 196 countries.</h1>
+        <p class="lede">Fifteen minutes on the clock. Type a country and it lights up on the map; the box clears itself. Answers are accepted exactly as on JetPunk's quiz.</p>
+        <a class="startbar" href="standard/" data-key="Enter"><span class="caret"></span>press <kbd>enter</kbd> to start</a>
+        <p class="keyline"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
+        ${runs ? `<p class="you">your best <b>${best ? fmt(best.dur) : p.standardCount.sum.found + ' / 196'}</b> <span>·</span> ${runs} run${runs === 1 ? '' : 's'} <span>·</span> <a href="stats/" data-nav="stats">stats</a></p>` : ''}
+      </section>
+      <section class="practice">
+        <h2>Practice</h2>
+        <div class="modes">${MODES.slice(1).map(([k, h, n, d]) => modeCard(k, h, n, d)).join('')}</div>
+      </section>`;
     for (const [k, , , , fn] of MODES) S.keys[k] = fn;
     S.keys.Enter = MODES[0][4];
   },
@@ -204,10 +204,10 @@ const VIEWS = {
   settings() { renderSettings(); },
   help() {
     app.innerHTML = `<h1>Keys & rules</h1><div class="keys">
-      <div><kbd>1</kbd>–<kbd>6</kbd> pick a mode on the menu</div><div><kbd>Enter</kbd> start a run / retry after one</div>
-      <div><kbd>Esc</kbd> <kbd>Esc</kbd> give up (counts as an attempt)</div><div><kbd>Shift</kbd>+<kbd>Esc</kbd> restart instantly (not saved)</div>
-      <div><kbd>Ctrl</kbd>+<kbd>H</kbd> show/hide hints in a run</div><div><kbd>Tab</kbd> in drills: skip and reveal</div>
-      <div><kbd>S</kbd> stats · <kbd>L</kbd> route · <kbd>P</kbd> settings</div><div><kbd>Esc</kbd> back to the menu</div></div>
+      <div><kbd>enter</kbd> on the home page: start all 196</div><div><kbd>2</kbd>–<kbd>6</kbd> on the home page: practice modes</div>
+      <div><kbd>esc</kbd> in a run: restart instantly (not saved)</div><div><kbd>shift</kbd> <kbd>esc</kbd> in a run: give up (saved)</div>
+      <div><kbd>enter</kbd> or <kbd>r</kbd> after a run: play again</div><div><kbd>esc</kbd> anywhere else: home</div>
+      <div><kbd>ctrl</kbd> <kbd>h</kbd> show or hide hints in a run</div><div><kbd>tab</kbd> in drills: skip and reveal</div></div>
       <h2>Answer matching</h2><p>Identical to JetPunk's engine: your text is upper-cased, accents folded, spaces and punctuation removed. Each country's accepted patterns are prefix rules, so it is credited the instant the typed letters complete one, and every still-unnamed country that matches is credited at once (<code>CONGO</code> gets both Congos). The box clears itself. Because matching runs on every keystroke, a short answer can fire while you are typing a longer one: <code>NIGER</code> before <code>NIGERIA</code>, <code>GUINEA</code> before <code>GUINEA-BISSAU</code>, <code>DR</code> (Dominican Republic) before <code>DRC</code>, and <code>UK</code> inside <code>UKRAINE</code>. The route orders countries so this never costs you.</p>
       <p>The type-ins come from computing, for every country, every shortest string its patterns accept, then checking each against all 196 patterns for prefix collisions. Your typing data (per-letter-pair latency) re-ranks equally short options; misspellings are only chosen when they save keys. Pin your own in settings.</p>
       <p class="mute small">Map: Natural Earth (public domain). Data: <a href="data/countries.json">countries.json</a>.</p>`;
@@ -260,6 +260,7 @@ class QuizRun {
     this.expect = 0;
     this.ref = this.referencePace();
     this.render();
+    if (cfg.go) this.start();
   }
   referencePace() {
     // PR run to compare splits against: standard PR for full runs, best regional run for a region.
@@ -279,11 +280,12 @@ class QuizRun {
     app.innerHTML = `
       <div class="quizhead">
         <div class="timer" id="timer">${S.settings.timer === 'elapsed' ? '0.0' : fmt(this.seconds * 1000, false)}<span class="el" id="el">${S.settings.timer === 'elapsed' ? fmt(this.seconds * 1000, false) + ' limit' : '0.0'}</span></div>
-        <div class="answer"><label for="box">Enter country's name here:</label><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
+        <div class="answer"><label for="box">Enter country's name here</label><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
         <div class="status"><div><b id="count">0</b> / ${this.total} guessed</div><div class="mute small">${esc(this.title)}</div></div>
         <div class="status" id="splitbox">${S.settings.showSplits ? '<div class="split" id="split"></div><div class="mute small" id="split2"></div>' : ''}</div>
       </div>
       <div class="msg" id="msg"></div>
+      <p class="keyline run"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up <span>·</span> click the map to zoom</p>
       <div class="overlay">
         <div class="startcover" id="cover"><div><b>${esc(this.title)}</b><br><span class="mute small">${this.total} countries${this.pre.length ? ` · ${this.pre.length} earlier route countries pre-guessed` : ''}</span><br><br>Press <kbd>Enter</kbd> to start</div></div>
         <div class="mapwrap" id="mapwrap" ${S.settings.showMap ? '' : 'hidden'}></div>
@@ -342,19 +344,13 @@ class QuizRun {
     if (vis && next[0]) S.map.pulse(next[0].i); else S.map.pulse(null);
   }
   key(e) {
-    if (e.key === 'Escape' && e.shiftKey) { e.preventDefault(); return this.restart(); }
     if (!this.started) {
       if (e.key === 'Enter') { e.preventDefault(); this.start(); }
       else if (e.key === 'Escape') route('menu');
       return;
     }
     if (this.over) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      if (this.escArmed && performance.now() - this.escArmed < 1500) return this.finish('giveup');
-      this.escArmed = performance.now();
-      return this.msg('Press Esc again to give up', 'bad');
-    }
+    if (e.key === 'Escape') { e.preventDefault(); return e.shiftKey ? this.finish('giveup') : this.restart(); }
     if (e.ctrlKey && (e.key === 'h' || e.key === 'H')) {
       e.preventDefault();
       this.hintForce = !(this.hintForce ?? (S.settings.hints === 'always'));
@@ -421,7 +417,7 @@ class QuizRun {
     } else this.splitEl.textContent = '';
     this.split2El.textContent = `${dT > 0 ? '+' : '−'}${Math.abs(dT / 1000).toFixed(1)} vs ${fmt(S.settings.targetSec * 1000)} pace`;
   }
-  restart() { const cfg = this.cfg; this.dispose(); S.run = null; startQuiz(cfg); }
+  restart() { const cfg = this.cfg; this.dispose(); S.run = null; startQuiz({ ...cfg, go: true }); }
   dispose() { this.over = true; S.map.pulse(null); }
   finish(reason) {
     if (this.over) return;
@@ -465,7 +461,7 @@ function recordKey(run, e) {
 }
 
 // ---------- drills ----------
-function startDrill(mode) {
+function startDrill(mode, go = false) {
   const n = S.settings.drillSize;
   let items;
   if (mode === 'abbrev') {
@@ -478,7 +474,7 @@ function startDrill(mode) {
   }
   route('drill');
   setPage(runPath({ drill: mode }), mode === 'abbrev' ? 'Abbreviations' : 'Weakness');
-  S.run = new DrillRun({ mode, items, cfgMode: mode });
+  S.run = new DrillRun({ mode, items, cfgMode: mode, go });
 }
 
 class DrillRun {
@@ -490,6 +486,7 @@ class DrillRun {
     this.seg = { keys: 0, bs: 0, first: 0 };
     this.started = false; this.over = false; this.hintForce = false;
     this.render();
+    if (cfg.go) this.start();
   }
   render() {
     const weak = this.mode === 'weak';
@@ -504,7 +501,7 @@ class DrillRun {
             <div class="answer" style="margin-top:14px"><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" disabled></div>
             <div class="msg" id="msg"></div>
             <div class="progress"><i id="prog"></i></div>
-            <div class="mute small"><span id="clock">0.0</span> · <kbd>Esc</kbd><kbd>Esc</kbd> end · <kbd>Ctrl</kbd>+<kbd>H</kbd> ${weak ? 'name' : 'type-in'} hint</div>
+            <div class="mute small"><span id="clock">0.0</span> · <kbd>esc</kbd> restart · <kbd>shift</kbd> <kbd>esc</kbd> end · <kbd>ctrl</kbd> <kbd>h</kbd> ${weak ? 'name' : 'type-in'} hint</div>
           </div>
           <div class="log" id="log"></div>
         </div>
@@ -572,14 +569,12 @@ class DrillRun {
   }
   msg(t, cls = '') { this.msgEl.textContent = t; this.msgEl.className = 'msg ' + cls; }
   key(e) {
-    if (e.key === 'Escape' && e.shiftKey) { e.preventDefault(); this.dispose(); S.run = null; return startDrill(this.mode); }
     if (!this.started) { if (e.key === 'Enter') { e.preventDefault(); this.start(); } else if (e.key === 'Escape') route('menu'); return; }
     if (this.over) return;
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (this.escArmed && performance.now() - this.escArmed < 1500) return this.finish('giveup');
-      this.escArmed = performance.now();
-      return this.msg('Press Esc again to end', 'bad');
+      if (e.shiftKey) return this.finish('giveup');
+      this.dispose(); S.run = null; return startDrill(this.mode, true);
     }
     if (e.key === 'Tab') { e.preventDefault(); return this.record('s', ''); }
     if (e.ctrlKey && (e.key === 'h' || e.key === 'H')) {
@@ -642,7 +637,7 @@ function nearest(i, n) {
 
 // ---------- results ----------
 function renderResults({ a, cfg, missed = [], prevPrs, title }) {
-  const retry = () => (cfg.drill ? startDrill(cfg.drill) : startQuiz(cfg));
+  const retry = () => (cfg.drill ? startDrill(cfg.drill, true) : startQuiz({ ...cfg, go: true }));
   S.keys = { Enter: retry, r: retry };
   const s = a.sum;
   if (cfg.drill) {
@@ -650,7 +645,7 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
       <div class="cards">${statCard('Perfect', pct(s.perfect / Math.max(1, s.total)), `${s.perfect} at route keystrokes`)}${statCard('Avg time', sec(s.avgMs), 'prompt → credit')}${statCard('Keys', s.keys, s.bs + ' backspaces')}${statCard('Duration', fmt(a.dur))}</div>
       <table class="t"><tr><th></th><th>Country</th><th>Typed</th><th>Route</th><th class="r">Time</th><th class="r">Keys</th></tr>
       ${a.items.map(([id, t0, tf, t1, k, bs, res, typed]) => { const c = S.C[S.data.idx[id]]; return `<tr><td class="log"><span class="r ${res}">${{ p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res]}</span></td><td>${esc(c.name)}</td><td><code>${esc(typed)}</code></td><td><code>${S.stepOf[c.idx].t}</code></td><td class="r">${sec(t1 - t0)}</td><td class="r">${k}${bs ? ` (${bs}⌫)` : ''}</td></tr>`; }).join('')}</table>
-      <p class="mute small"><kbd>Enter</kbd> again · <kbd>S</kbd> stats · <kbd>Esc</kbd> menu</p>`;
+      <p class="mute small"><kbd>enter</kbd> or <kbd>r</kbd> again · <kbd>esc</kbd> home</p>`;
     return;
   }
   const target = S.settings.targetSec * 1000;
@@ -673,7 +668,7 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
     <div class="mapwrap" id="mapwrap" style="margin-top:14px"></div>
     ${missed.length ? `<h2>Missed (${missed.length})</h2><p>${missed.map((i) => `<span style="color:var(--red)">${esc(S.C[i].name)}</span> <code class="mute small">${S.stepOf[i].t}</code>`).join(' · ')}</p>` : ''}
     <h2>Biggest hesitations</h2>${hesTable(an)}
-    <p class="mute small" style="margin-top:14px"><kbd>Enter</kbd> retry · <kbd>S</kbd> stats · <kbd>Esc</kbd> menu</p>`;
+    <p class="mute small" style="margin-top:14px"><kbd>enter</kbd> or <kbd>r</kbd> again · <kbd>esc</kbd> home</p>`;
   document.getElementById('mapwrap').appendChild(S.map.svg);
   if (a.mode !== 'standard') S.map.dim(new Set(a.active.map((id) => S.data.idx[id])));
   for (const e of an.ev) for (const i of e.ids) S.map.set(i, 'found');
@@ -682,10 +677,10 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
 
 function breakdownHtml(a, an, tgt) {
   const parts = [
-    ['Recall (gap before first key)', an.recall, '#e39b1b'],
-    ['Typing optimal strings', an.optTyping, '#2e9e46'],
-    ['Extra keys & corrections', an.extraTyping, '#d64545'],
-    ['Unfinished', an.tail, '#9a9a9a'],
+    ['Recall (gap before first key)', an.recall, '#e2b714'],
+    ['Typing optimal strings', an.optTyping, '#8cbf5f'],
+    ['Extra keys & corrections', an.extraTyping, '#ca4754'],
+    ['Unfinished', an.tail, '#6b6e72'],
   ];
   const total = Math.max(a.dur, 1);
   const theo = S.plan.ms * (a.total / 196);
@@ -709,7 +704,7 @@ function paceChart(series, maxT, total) {
   const lines = series.map((s) => `<polyline fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? 'stroke-dasharray="5 4"' : ''} points="${s.pts.map(([t, n]) => `${x(Math.min(t, maxT)).toFixed(1)},${y(n).toFixed(1)}`).join(' ')}"/>`).join('');
   return `<svg class="chart" viewBox="0 0 ${W} ${H}">${g}${lines}</svg><div class="legend">${series.map((s) => `<span style="--c:${s.color}">${s.label}</span>`).join('')}</div>`;
 }
-function trendChart(vals, fmtV, color = '#2f6fd0') {
+function trendChart(vals, fmtV, color = '#e2b714') {
   if (vals.length < 2) return '<p class="mute small">Not enough runs yet.</p>';
   const W = 900, H = 150, L = 44, B = 18, T = 10, R = 10;
   const mn = Math.min(...vals), mx = Math.max(...vals), span = mx - mn || 1;
@@ -750,18 +745,18 @@ function renderStats() {
     </div>
     ${an ? `<h2>${ref === P.standard ? 'PR run' : 'Best/latest run'} vs target</h2>${breakdownHtml(ref, an, ref.mode === 'standard' ? target : null)}
       <h3>Pace</h3>${paceChart([
-        { pts: an.pace, color: '#2f6fd0', label: (ref === P.standard ? 'PR ' : 'Run ') + fmt(ref.dur) },
-        ...(std.length && std[std.length - 1] !== ref ? [{ pts: analysis(std[std.length - 1], S.data, S.model).pace, color: '#9aa3b2', label: 'Latest standard' }] : []),
-        { pts: [[0, 0], [target, 196]], color: '#2e9e46', label: 'Target ' + fmt(target), dash: 1 },
-        { pts: [[0, 0], [theo, 196]], color: '#e39b1b', label: 'Theoretical (no recall)', dash: 1 },
+        { pts: an.pace, color: '#e2b714', label: (ref === P.standard ? 'PR ' : 'Run ') + fmt(ref.dur) },
+        ...(std.length && std[std.length - 1] !== ref ? [{ pts: analysis(std[std.length - 1], S.data, S.model).pace, color: '#9b9d9f', label: 'Latest standard' }] : []),
+        { pts: [[0, 0], [target, 196]], color: '#8cbf5f', label: 'Target ' + fmt(target), dash: 1 },
+        { pts: [[0, 0], [theo, 196]], color: '#6ea8d8', label: 'Theoretical (no recall)', dash: 1 },
       ], Math.max(ref.dur, target) * 1.05, 196)}
       <h3>Hesitation points</h3>${hesTable(an)}` : '<p class="mute">No quiz runs yet. Press <kbd>1</kbd> on the menu for a standard run.</p>'}
     <h2>Trend</h2>
     <div class="two"><div><h3>Standard completion time</h3>${trendChart(done.map((a) => a.dur), (v) => fmt(v))}</div><div><h3>Countries found per standard run</h3>${trendChart(std.map((a) => a.sum.found), (v) => String(Math.round(v)), '#2e9e46')}</div></div>
-    <div class="two"><div><h3>Keystroke efficiency</h3>${trendChart(std.map((a) => a.sum.eff * 100), (v) => v.toFixed(0) + '%', '#e39b1b')}</div><div><h3>Recall gaps per country</h3>${trendChart(std.filter((a) => a.ev.length).map((a) => a.sum.hes / a.ev.length), (v) => sec(v), '#d64545')}</div></div>
+    <div class="two"><div><h3>Keystroke efficiency</h3>${trendChart(std.map((a) => a.sum.eff * 100), (v) => v.toFixed(0) + '%', '#6ea8d8')}</div><div><h3>Recall gaps per country</h3>${trendChart(std.filter((a) => a.ev.length).map((a) => a.sum.hes / a.ev.length), (v) => sec(v), '#d64545')}</div></div>
     <h2>Mastery</h2>
     <div class="mapwrap" id="mapwrap"></div>
-    <div class="legend"><span style="--c:${heat(0)}">0</span><span style="--c:${heat(50)}">50</span><span style="--c:${heat(85)}">85+</span><span style="--c:#e8e5d6">no data</span></div>
+    <div class="legend"><span style="--c:${heat(0)}">0</span><span style="--c:${heat(50)}">50</span><span style="--c:${heat(85)}">85+</span><span style="--c:#45484d">no data</span></div>
     <table class="t"><tr><th>Region</th><th class="r">#</th><th>Mastery</th><th class="r"></th><th class="r">PR</th><th class="r">Target</th><th>Mastered</th></tr>${regionRows}</table>
     <div class="two">
       <div><h2>Losing the most time</h2>${countryTable(slow, ['time', 'target', 'hes', 'typ'])}</div>
@@ -773,9 +768,9 @@ function renderStats() {
     ${[...A].reverse().slice(0, 200).map((a) => `<tr><td>${new Date(a.ts).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td><td>${a.mode}${a.meta?.region ? ' · ' + a.meta.region : a.meta?.chunk ? ' · seg ' + a.meta.chunk : ''}</td><td class="r">${a.sum.found}/${a.total}</td><td class="r">${fmt(a.dur)}</td><td class="r">${a.sum.keys ?? ''}</td><td class="r">${a.sum.eff != null ? pct(a.sum.eff) : a.sum.perfect != null ? pct(a.sum.perfect / Math.max(1, a.total)) + ' ✓' : ''}</td><td class="r">${a.sum.rawWpm != null ? a.sum.rawWpm.toFixed(0) : ''}</td><td class="r">${a.sum.bs != null ? a.sum.bs + (a.sum.col || 0) : ''}</td></tr>`).join('')}</table></div>
     <p class="mute small">Times: recall = gap from the previous credit to your first key; typing = first key to credit. Per-country targets split ${fmt(target)} by route keystrokes. Mastery mixes found-rate, speed vs target and error rate (recency-weighted).</p>`;
   document.getElementById('mapwrap').appendChild(S.map.svg);
-  for (const c of cs) S.map.heat(c.i, c.found == null ? '#e8e5d6' : heat(c.mastery));
+  for (const c of cs) S.map.heat(c.i, c.found == null ? '#45484d' : heat(c.mastery));
 }
-const heat = (m) => `hsl(${Math.round(Math.max(0, Math.min(100, m)) * 1.2)}, 62%, ${52 + (100 - m) * 0.08}%)`;
+const heat = (m) => `hsl(${Math.round(Math.max(0, Math.min(100, m)) * 1.2)}, 48%, ${46 + (100 - m) * 0.06}%)`;
 function countryTable(list, cols) {
   const H = { time: 'Avg', target: 'Target', hes: 'Recall', typ: 'Typing', found: 'Found', mastery: 'Mastery', extra: 'Extra keys', mist: 'Error rate' };
   const F = { time: sec, target: sec, hes: sec, typ: sec, found: pct, mastery: (v) => v, extra: (v) => v?.toFixed(1), mist: pct };

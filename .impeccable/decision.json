@@ -1,0 +1,55 @@
+{
+  "title": "Choose the look for Countries Speedrun",
+  "question": "The roll assigned Atlas Gazetteer. Keep it, take an alternate, or re-roll.",
+  "options": [
+    {
+      "id": "assigned", "kind": "assigned", "label": "Atlas Gazetteer", "kicker": "THE ROLL",
+      "lineage": "the index pages at the back of a world atlas",
+      "thesis": "The run is an atlas index filling itself in: every country a line with a dot leader, and your time inks in where the page number would be.",
+      "palette": ["#fbfbf8", "#15181d", "#2b6cb0", "#f2b8b5", "#f6dc7a", "#a8d5a2", "#c9b6e4"],
+      "materials": ["thin atlas paper, cool white", "hairline rules", "political-map continent tints"],
+      "viewport": "Home: a big '196' and 'Press Enter to start', a one-line rule explainer, the map as an atlas plate with lettered grid edges; modes and your PR sit below as an index. Run: answer box + timer on top, map plate, six continent columns set as gazetteer lists that ink in each found country with its split.",
+      "risk": "Dense small type can look like homework if the type scale is timid.",
+      "raised": [
+        {"from": "challenger-cassette", "raise": "Each continent column carries a running-time budget from your route that must not overflow, like a timed tape side."},
+        {"from": "challenger-doujin", "raise": "All 196 visible at once at full density, no scrolling in a run on a laptop screen."},
+        {"from": "challenger-specimen", "raise": "Scale contrast does the hierarchy: one huge count/timer, everything else small and exact."}
+      ]
+    },
+    {
+      "id": "model-pick", "kind": "pick", "label": "Munich '72 Games", "kicker": "IMPECCABLE’S PICK",
+      "lineage": "Otl Aicher's 1972 Olympic identity",
+      "thesis": "A parade of nations on the clock: strict grid, one sans, a pastel colour per continent, results-board timing.",
+      "palette": ["#ffffff", "#1d3a8a", "#36a3d9", "#7fbf4d", "#f2a541", "#e8e8e8"],
+      "materials": ["flat colour fields", "Univers-style grotesk", "pictogram geometry"],
+      "viewport": "Home: a bold colour-banded start panel 'All 196 · Press Enter'; run: results-board timer, continent colour bands for the lists.",
+      "risk": "Familiar sports-identity look; the direction many runs would land on."
+    },
+    {
+      "id": "challenger-transit", "kind": "challenger", "catalogId": "wayfinding-cartography-signage-midnight-transit-diagram",
+      "label": "Midnight Transit", "verdict": "competitive",
+      "lineage": "enamel metro maps",
+      "thesis": "Your route drawn as a metro line: countries are stations, co-credits are interchanges, continents are line colours.",
+      "palette": ["#0f1b3d", "#f4f1ea", "#e5483b", "#2f6fe0", "#f0a92b", "#3fae5a"],
+      "materials": ["midnight enamel", "porcelain ticks"],
+      "viewport": "Dark navy shell; the route page becomes a transit diagram; run lists light up station by station.",
+      "case": "Strong product clarity for the route; weaker identification for a geography quiz friends play.",
+      "risk": "Dark and decorative; the map and the transit diagram compete."
+    },
+    {"id": "challenger-cassette", "kind": "challenger", "catalogId": "vernacular-ephemera-cassette-j-card", "label": "Cassette J-card", "verdict": "declined", "lineage": "mixtape inlays", "palette": ["#ffffff", "#2a3f9e", "#c8102e"], "materials": ["ballpoint", "lined inlay"], "case": "Handwriting is a costume on a timed quiz.", "kept": "Sides timed to fit the tape: per-continent time budgets."},
+    {"id": "challenger-doujin", "kind": "challenger", "catalogId": "pop-culture-shelf-doujin-event-catalog", "label": "Convention Catalog", "verdict": "declined", "lineage": "doujin event catalogs", "palette": ["#f1f1ee", "#111111", "#d33"], "materials": ["newsprint", "biro circles"], "case": "Audience doesn't identify with it.", "kept": "Density courage: everything on one sheet."},
+    {"id": "challenger-specimen", "kind": "challenger", "catalogId": "variable-font-specimen", "label": "Type Specimen", "verdict": "declined", "lineage": "variable font specimens", "palette": ["#fafafa", "#111111", "#ff4f00"], "materials": ["paper", "ink"], "case": "No link to geography or speed.", "kept": "Hierarchy by scale contrast alone."},
+    {"id": "challenger-folio", "kind": "challenger", "catalogId": "editorial-sequence-montage-botanical-folio-season", "label": "Botanical Folio", "verdict": "declined", "lineage": "botanical plates", "palette": ["#f3ecd9", "#5a7d3a", "#b0302a"], "materials": ["cream plate", "sepia rules"], "case": "Wrong subject, cream ground.", "kept": "Fixed registration: the map never moves between screens."},
+    {"id": "challenger-bitmap", "kind": "challenger", "catalogId": "emigre-bitmap-specimen", "label": "Emigre Bitmap", "verdict": "declined", "lineage": "Emigre specimens", "palette": ["#ffffff", "#000000", "#00c2a8"], "materials": ["pixels", "halftone"], "case": "Retro novelty, no fit.", "kept": "One form repeated at many sizes."}
+  ],
+  "reroll": {"registers": ["safer", "bolder"]},
+  "canon": true,
+  "canonCard": {
+    "kind": "canon", "label": "The category standard",
+    "thesis": "A clean modern typing-game look (Monkeytype/Sporcle-like), played straight.",
+    "palette": ["#16181d", "#e6e6e6", "#e2b714"],
+    "materials": ["dark flat UI", "monospace accents"],
+    "viewport": "Dark page, centred start prompt, minimal chrome.",
+    "risk": "Looks like every typing game."
+  }
+}
