@@ -17,17 +17,31 @@ export class WorldMap {
     svg.setAttribute('viewBox', `0 0 ${map.w} ${map.h}`);
     svg.setAttribute('class', 'world');
     svg.setAttribute('aria-label', 'World map');
-    let html = `<rect class="ocean" x="-2000" y="-2000" width="${map.w + 4000}" height="${map.h + 4000}"/><path class="other" d="${map.other}"/>`;
-    for (const c of countries) {
+    // The world is drawn once in #wg; <use> copies left and right let views cross the date line (Oceania),
+    // and are shown only when the view reaches past an edge.
+    let html = `<rect class="ocean" x="-${map.w + 2000}" y="-2000" width="${3 * map.w + 4000}" height="${map.h + 4000}"/><g id="wg"><path class="other" d="${map.other}"/>`;
+    countries.forEach((c, i) => {
       const m = map.countries[c.id];
-      if (m.d) html += `<path class="ctry" id="m-${c.id}" d="${m.d}"/>`;
-    }
-    for (const c of countries) {
+      if (m.d) html += `<path class="ctry" id="m-${c.id}" data-i="${i}" d="${m.d}"/>`;
+    });
+    countries.forEach((c, i) => {
       const m = map.countries[c.id];
-      if (m.dot) html += `<circle class="ctry dot" id="d-${c.id}" cx="${m.x}" cy="${m.y}" r="3.2"/>`;
-    }
-    html += '<circle class="pulse" r="10" cx="-99" cy="-99"/>';
+      if (m.dot) html += `<circle class="ctry dot" id="d-${c.id}" data-i="${i}" cx="${m.x}" cy="${m.y}" r="3.2"/>`;
+    });
+    html += `<circle class="pulse" r="10" cx="-99" cy="-99"/></g>`;
     svg.innerHTML = html;
+    // Real clones (not <use>, whose shadow copies don't pick up the page's CSS); every state change below
+    // goes to all three copies.
+    const wg = svg.getElementById('wg');
+    this.wraps = [-map.w, map.w].map((dx) => {
+      const g = wg.cloneNode(true);
+      g.removeAttribute('id');
+      for (const e of g.querySelectorAll('[id]')) e.removeAttribute('id');
+      g.setAttribute('transform', `translate(${dx} 0)`);
+      g.setAttribute('display', 'none');
+      svg.appendChild(g);
+      return g;
+    });
 
     const el = document.createElement('div');
     el.className = 'mapbox';
@@ -37,10 +51,10 @@ export class WorldMap {
     this.el = el;
     this.svg = svg;
     this.tip = el.querySelector('.maptip');
-    this.els = countries.map((c) => [svg.getElementById('m-' + c.id), svg.getElementById('d-' + c.id)].filter(Boolean));
-    this.byId = new Map(countries.map((c, i) => [c.id, i]));
+    this.els = countries.map(() => []);
+    for (const e of svg.querySelectorAll('.ctry')) this.els[+e.dataset.i].push(e);
     this.dots = [...svg.querySelectorAll('circle.dot')];
-    this.pulseEl = svg.querySelector('.pulse');
+    this.pulses = [...svg.querySelectorAll('.pulse')];
     this.cur = { ...this.full };
     this.goal = { ...this.full };
     this.home = { ...this.full };
@@ -58,32 +72,43 @@ export class WorldMap {
   heat(idx, color) { for (const el of this.els[idx]) el.style.fill = color; }
   dim(activeSet) { this.countries.forEach((c, i) => this.set(i, 'off', !activeSet.has(i))); }
   pulse(idx) {
-    if (idx == null) { this.pulseEl.setAttribute('cx', -99); this.pulseEl.setAttribute('cy', -99); return; }
-    const m = this.map.countries[this.countries[idx].id];
-    this.pulseEl.setAttribute('cx', m.x);
-    this.pulseEl.setAttribute('cy', m.y);
+    const m = idx == null ? { x: -99, y: -99 } : this.map.countries[this.countries[idx].id];
+    for (const p of this.pulses) { p.setAttribute('cx', m.x); p.setAttribute('cy', m.y); }
   }
 
   // ---- view ----
   get zoomed() { return this.cur.w < this.full.w - 0.5; }
   clamp(v) {
     const w = Math.min(this.full.w, Math.max(this.full.w / MAX_ZOOM, v.w)), h = w / this.ar;
-    const cx = Math.min(this.map.w - w / 2, Math.max(w / 2, v.cx));
+    // Horizontally the world repeats, so any centre works; keep it within one world-width of the original.
+    let cx = v.cx;
+    const W = this.map.w;
+    if (w >= W - 0.5) cx = W / 2;
     const cy = Math.min(this.map.h - h / 2, Math.max(h / 2, v.cy));
     return { cx, cy, w };
   }
   apply() {
     const { cx, cy, w } = this.cur, h = w / this.ar;
+    const W = this.map.w;
+    const left = cx - w / 2 < -0.5, right = cx + w / 2 > W + 0.5;
+    if (left !== this.wl) { this.wl = left; this.wraps[0].setAttribute('display', left ? 'inline' : 'none'); }
+    if (right !== this.wr) { this.wr = right; this.wraps[1].setAttribute('display', right ? 'inline' : 'none'); }
     this.svg.setAttribute('viewBox', `${(cx - w / 2).toFixed(2)} ${(cy - h / 2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
     // Dots and the pulse ring shrink in map units as you zoom, so they grow gently on screen instead of 40x.
     const k = Math.pow(this.full.w / w, 0.7);
     const r = (3.2 / k).toFixed(3);
-    if (r !== this.lastR) { this.lastR = r; for (const d of this.dots) d.setAttribute('r', r); this.pulseEl.setAttribute('r', (10 / k).toFixed(3)); }
+    if (r !== this.lastR) { this.lastR = r; for (const d of this.dots) d.setAttribute('r', r); for (const p of this.pulses) p.setAttribute('r', (10 / k).toFixed(3)); }
     this.el.classList.toggle('zoomed', this.zoomed);
   }
   // Snap: set the view now. Otherwise ease toward it (wheel, buttons, double-click, drill fits).
   go(v, snap = false) {
     this.goal = this.clamp(v);
+    // Past half a world either way: shift everything by one world-width (seamless thanks to the copies).
+    const W = this.map.w, sh = this.goal.cx > 1.5 * W ? -W : this.goal.cx < -0.5 * W ? W : 0;
+    if (sh) {
+      this.goal.cx += sh; this.cur.cx += sh;
+      if (this.g) { this.g.anchor[0] += sh; this.g.v.cx += sh; }
+    }
     if (snap || reduced()) { cancelAnimationFrame(this.raf); this.raf = 0; this.cur = { ...this.goal }; this.apply(); return; }
     if (!this.raf) this.raf = requestAnimationFrame(() => this.step());
   }
@@ -111,11 +136,17 @@ export class WorldMap {
   // Fit a set of countries (by their anchor points) with padding, keeping the map's aspect ratio.
   fit(idxs, pad = 40, minW = 160, animate = false) {
     if (!idxs.length) return this.reset();
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    let y0 = Infinity, y1 = -Infinity;
+    const W = this.map.w, xs = [];
     for (const i of idxs) {
       const m = this.map.countries[this.countries[i].id];
-      x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x); y1 = Math.max(y1, m.y);
+      xs.push(m.x); y0 = Math.min(y0, m.y); y1 = Math.max(y1, m.y);
     }
+    // Narrowest span on a world that wraps: start just after the widest gap between neighbours.
+    xs.sort((a, b) => a - b);
+    let gap = xs[0] + W - xs[xs.length - 1], at = 0;
+    for (let k = 1; k < xs.length; k++) if (xs[k] - xs[k - 1] > gap) { gap = xs[k] - xs[k - 1]; at = k; }
+    const x0 = xs[at], x1 = at ? xs[at - 1] + W : xs[xs.length - 1];
     let w = Math.max(x1 - x0 + 2 * pad, minW), h = Math.max(y1 - y0 + 2 * pad, minW * 0.5);
     if (w / h < this.ar) w = h * this.ar;
     this.home = this.clamp({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w });
@@ -198,7 +229,7 @@ export class WorldMap {
   }
   hover(e) {
     const t = e.target.closest?.('.ctry');
-    const i = t ? this.byId.get(t.id.slice(2)) : undefined;
+    const i = t ? +t.dataset.i : undefined;
     const shown = t && (t.style.fill || /\b(found|missed|target|flash)\b/.test(t.getAttribute('class')));
     if (i == null || !shown) { this.tip.hidden = true; return; }
     const r = this.el.getBoundingClientRect();
