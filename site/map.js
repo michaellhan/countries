@@ -22,6 +22,7 @@ export class WorldMap {
     let html = `<rect class="ocean" x="-${map.w + 2000}" y="-2000" width="${3 * map.w + 4000}" height="${map.h + 4000}"/><g id="wg"><path class="other" d="${map.other}"/>`;
     // Small countries get a pale halo (like JetPunk's) around their islands, drawn under the land so the
     // real shapes stay visible; it takes the same found/missed colours and never shrinks below a dot.
+    let top = '';
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
       if (!m.dot) return;
@@ -30,14 +31,16 @@ export class WorldMap {
       if (n.length >= 2) {
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (let k = 0; k + 1 < n.length; k += 2) { x0 = Math.min(x0, n[k]); x1 = Math.max(x1, n[k]); y0 = Math.min(y0, n[k + 1]); y1 = Math.max(y1, n[k + 1]); }
-        if (x1 - x0 < 60) { hx = (x0 + x1) / 2; hy = (y0 + y1) / 2; rx = (x1 - x0) / 2 + 2.2; ry = (y1 - y0) / 2 + 2.2; }
+        if (x1 - x0 < 60) { hx = (x0 + x1) / 2; hy = (y0 + y1) / 2; rx = x1 - x0; ry = y1 - y0; }
       }
-      html += `<ellipse class="ctry dot halo" id="d-${c.id}" data-i="${i}" data-base="ctry dot halo" data-rx="${rx.toFixed(2)}" data-ry="${ry.toFixed(2)}" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" rx="3.2" ry="3.2"/>`;
+      // Microstates (Vatican, San Marino, Monaco…) sit inside a neighbour, so their halo goes on top.
+      (Math.max(rx, ry) < 4.5 ? (top += `<ellipse class="ctry dot halo" id="d-${c.id}" data-i="${i}" data-base="ctry dot halo" data-rx="${rx.toFixed(2)}" data-ry="${ry.toFixed(2)}" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" rx="3.2" ry="3.2"/>`) : (html += `<ellipse class="ctry dot halo" id="d-${c.id}" data-i="${i}" data-base="ctry dot halo" data-rx="${rx.toFixed(2)}" data-ry="${ry.toFixed(2)}" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" rx="3.2" ry="3.2"/>`));
     });
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
       if (m.d) html += `<path class="ctry" id="m-${c.id}" data-i="${i}" d="${m.d}"/>`;
     });
+    html += top;
     html += `<circle class="pulse" r="10" cx="-99" cy="-99"/></g>`;
     svg.innerHTML = html;
     // Real clones (not <use>, whose shadow copies don't pick up the page's CSS); every state change below
@@ -70,6 +73,7 @@ export class WorldMap {
     this.home = { ...this.full };
     this.ptrs = new Map();
     this.bind();
+    new ResizeObserver(() => { this.lastPpu = null; this.apply(); }).observe(svg);
     this.apply();
   }
 
@@ -104,11 +108,20 @@ export class WorldMap {
     if (left !== this.wl) { this.wl = left; this.wraps[0].setAttribute('display', left ? 'inline' : 'none'); }
     if (right !== this.wr) { this.wr = right; this.wraps[1].setAttribute('display', right ? 'inline' : 'none'); }
     this.svg.setAttribute('viewBox', `${(cx - w / 2).toFixed(2)} ${(cy - h / 2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
-    // Dots and the pulse ring shrink in map units as you zoom, so they grow gently on screen instead of 40x.
-    const k = Math.pow(this.full.w / w, 0.7);
-    const r = (4 / k).toFixed(3);
-    if (r !== this.lastR) { this.lastR = r; const rr = +r;
-      for (const [e, bx, by] of this.dots) { e.setAttribute('rx', Math.max(bx, rr).toFixed(2)); e.setAttribute('ry', Math.max(by, rr).toFixed(2)); } for (const p of this.pulses) p.setAttribute('r', (10 / k).toFixed(3)); }
+    // Small-country rings: a fixed ~5 px on screen, hidden once the real shape is big enough to see.
+    const ppu = (this.svg.clientWidth || 1000) / w;
+    const key = ppu.toFixed(3);
+    if (key !== this.lastPpu) {
+      this.lastPpu = key;
+      const r = (5 / ppu).toFixed(3);
+      for (const [e, bx, by] of this.dots) {
+        const hide = Math.max(bx, by) * ppu > 16;
+        e.setAttribute('display', hide ? 'none' : 'inline');
+        if (!hide) { e.setAttribute('rx', r); e.setAttribute('ry', r); }
+      }
+      const k = Math.pow(this.full.w / w, 0.7);
+      for (const p of this.pulses) p.setAttribute('r', (10 / k).toFixed(3));
+    }
     this.el.classList.toggle('zoomed', this.zoomed);
   }
   // Snap: set the view now. Otherwise ease toward it (wheel, buttons, double-click, drill fits).

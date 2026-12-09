@@ -142,12 +142,12 @@ svg.world { display: block; width: 100%; height: auto; cursor: grab; touch-actio
 svg.world .ocean { fill: var(--ocean); }
 svg.world .other { fill: var(--other); stroke: var(--land-line); stroke-width: .35; vector-effect: non-scaling-stroke; }
 svg.world .ctry { fill: var(--land); stroke: var(--land-line); stroke-width: .5; vector-effect: non-scaling-stroke; transition: fill .25s var(--ease); }
-svg.world .halo { fill: #5b636d; fill-opacity: .6; stroke: none; }
-svg.world .halo.found { fill: var(--found); fill-opacity: .45; }
-svg.world .halo.missed { fill: var(--missed); fill-opacity: .5; }
-svg.world .halo.off { fill: #3a3c40; fill-opacity: .5; }
+svg.world .halo { pointer-events: all; fill: none; stroke: #8a8d91; stroke-width: 1; vector-effect: non-scaling-stroke; stroke-opacity: .7; }
+svg.world .halo.found { fill: var(--found); stroke: none; }
+svg.world .halo.missed { fill: var(--missed); stroke: none; }
+svg.world .halo.off { stroke: #4a4c50; }
 svg.world .halo.off.found { fill: #56704a; }
-svg.world .halo.flash, svg.world .halo.target { fill: var(--accent); fill-opacity: .6; }
+svg.world .halo.flash, svg.world .halo.target, svg.world .halo.peek { fill: var(--accent); stroke: none; }
 svg.world .ctry.found { fill: var(--found); }
 svg.world .ctry.peek { fill: #7d6a1e; }
 svg.world .ctry.missed { fill: var(--missed); }
