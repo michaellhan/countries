@@ -89,9 +89,12 @@ export function countryStats(attempts, data, settings) {
     if (QUIZ_MODES.includes(a.mode)) {
       const ev = events(a, data);
       const got = new Set();
+      // Peeked countries were typed only after being revealed: they count as forgotten, and their time is ignored.
+      const peeked = new Set((a.peeked || []).map((id) => idx[id]));
       for (const e of ev) {
         const share = 1 / e.ids.length;
         for (const i of e.ids) {
+          if (peeked.has(i)) continue;
           got.add(i);
           const s = st[i];
           s.hes = ew(s.hes, e.hes * share); s.typ = ew(s.typ, e.typ * share); s.time = ew(s.time, (e.hes + e.typ) * share);
@@ -126,6 +129,7 @@ export function prs(attempts, data) {
   const out = { standard: null, standardCount: null, regions: {}, sequence: null, abbrev: null, weak: null };
   for (const a of attempts) {
     const s = a.sum || {};
+    if (a.peeked && a.peeked.length) continue; // assisted runs never set a PR
     if (a.mode === 'standard') {
       if (a.done && (!out.standard || a.dur < out.standard.dur)) out.standard = a;
       if (!out.standardCount || s.found > out.standardCount.sum.found || (s.found === out.standardCount.sum.found && a.dur < out.standardCount.dur)) out.standardCount = a;

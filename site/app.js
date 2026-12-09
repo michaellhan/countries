@@ -206,7 +206,7 @@ const VIEWS = {
       <div>Home page: just start typing</div><div>Pick a continent or practice mode: click</div>
       <div><kbd>esc</kbd> in a run: restart instantly (not saved)</div><div><kbd>shift</kbd> <kbd>esc</kbd> in a run: give up (saved)</div>
       <div><kbd>enter</kbd> or <kbd>r</kbd> after a run: play again</div><div><kbd>esc</kbd> anywhere else: home</div>
-      <div><kbd>ctrl</kbd> <kbd>h</kbd> show or hide hints in a run</div><div><kbd>tab</kbd> in drills: skip and reveal</div></div>
+      <div><kbd>ctrl</kbd> <kbd>h</kbd> show or hide hints in a run</div><div><kbd>tab</kbd> in a run: reveal the nearest missing country (or click one on the map or in the lists); in drills: skip and reveal</div></div>
       <h2>Answers</h2><p>Matched like JetPunk: case, accents, spaces and punctuation ignored. A country counts the moment you finish an accepted spelling, so short ones fire inside long ones (<code>NIGER</code> → <code>NIGERIA</code>, <code>UK</code> → <code>UKRAINE</code>). The route orders around this.</p>
 
       <p class="mute small">Map: Natural Earth (public domain) · <a href="data/countries.json">dataset</a></p>`;
@@ -255,6 +255,7 @@ class QuizRun {
     this.found = 0; this.ev = []; this.col = []; this.kl = ''; this.kd = []; this.ooo = 0;
     this.seg = { keys: 0, bs: 0, first: 0 };
     this.started = false; this.over = false; this.hintForce = null;
+    this.peeked = new Set(); this.lastIdx = null;
     this.steps = S.plan.steps.filter((s) => s.ids.some((i) => this.active.has(i)));
     this.expect = 0;
     this.ref = this.referencePace();
@@ -284,7 +285,8 @@ class QuizRun {
         <div class="status" id="splitbox">${S.settings.showSplits ? '<div class="split" id="split"></div><div class="mute small" id="split2"></div>' : ''}</div>
       </div>
       <div class="msg" id="msg"></div>
-      <p class="keyline run"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up</p>
+      <div class="peeks" id="peeks"></div>
+      <p class="keyline run"><kbd>esc</kbd> restart <span>·</span> <kbd>shift</kbd> <kbd>esc</kbd> give up <span>·</span> <kbd>tab</kbd> or click a country: reveal</p>
       <div class="overlay">
         <div class="mapwrap" id="mapwrap" ${S.settings.showMap ? '' : 'hidden'}></div>
         <div class="tables ${groups ? '' : 'cols1'}" id="tables" ${S.settings.showTables ? '' : 'hidden'}>${tables}</div>
@@ -304,8 +306,47 @@ class QuizRun {
     this.hintEl = document.getElementById('hint');
     this.splitEl = document.getElementById('split');
     this.split2El = document.getElementById('split2');
+    this.peeksEl = document.getElementById('peeks');
     this.box.addEventListener('input', () => this.onInput());
+    S.map.onPick = (i) => { if (S.run === this) this.peek(i); };
+    const tablesEl = document.getElementById('tables');
+    tablesEl.addEventListener('mousedown', (e) => e.preventDefault()); // keep typing focus in the box
+    tablesEl.addEventListener('click', (e) => {
+      const li = e.target.closest('li[id^="t-"]');
+      if (li) this.peek(S.data.idx[li.id.slice(2)], true);
+    });
     this.drawHint(false);
+  }
+  // Reveal a country you can't remember: its name and shortest type-in show, and it still has to be typed.
+  // Any reveal makes the run "assisted" (saved, counts toward weak spots, but never a PR).
+  peek(i, pan = false) {
+    if (this.over || i == null || !this.active.has(i) || this.m.guessed[i]) return;
+    this.peeked.add(i);
+    S.map.set(i, 'peek');
+    S.map.pulse(i);
+    if (pan) S.map.show(i);
+    const li = document.getElementById('t-' + S.C[i].id);
+    if (li) { li.textContent = S.C[i].name; li.className = 'peek'; }
+    this.drawPeeks();
+    if (document.activeElement !== this.box) this.box.focus();
+  }
+  // Tab: the missing country nearest the last one you typed (or the first missing one on the route).
+  peekNearest() {
+    const left = [...this.active].filter((i) => !this.m.guessed[i]);
+    if (!left.length) return;
+    const fresh = left.filter((i) => !this.peeked.has(i)), pool = fresh.length ? fresh : left;
+    let pick;
+    if (this.lastIdx == null) pick = pool.reduce((a, b) => (S.pos[b] < S.pos[a] ? b : a));
+    else {
+      const c = S.C[this.lastIdx], d = (j) => (S.C[j].lat - c.lat) ** 2 + (((((S.C[j].lon - c.lon) % 360) + 540) % 360 - 180) * Math.cos((c.lat * Math.PI) / 180)) ** 2;
+      pick = pool.reduce((a, b) => (d(b) < d(a) ? b : a));
+    }
+    this.peek(pick, true);
+  }
+  drawPeeks() {
+    const open = [...this.peeked].filter((i) => !this.m.guessed[i]);
+    this.peeksEl.innerHTML = open.map((i) => `<span class="peekchip">${esc(S.C[i].name)} <code>${esc(S.stepOf[i].t.toLowerCase())}</code></span>`).join('');
+    if (!open.length) S.map.pulse(null);
   }
   msg(text, cls = '') { this.msgEl.textContent = text; this.msgEl.className = 'msg ' + cls; }
   start() {
@@ -353,7 +394,7 @@ class QuizRun {
       this.hintForce = !(this.hintForce ?? (S.settings.hints === 'always'));
       return this.drawHint(true);
     }
-    if (e.key === 'Tab') return e.preventDefault();
+    if (e.key === 'Tab') { e.preventDefault(); return this.peekNearest(); }
     if (e.key === 'Enter') {
       e.preventDefault();
       const norm = normalize(this.box.value);
@@ -386,8 +427,10 @@ class QuizRun {
       for (const i of act) {
         S.map.set(i, 'found');
         const li = document.getElementById('t-' + S.C[i].id);
-        if (li) { li.textContent = S.C[i].name; li.className = 'found'; }
+        if (li) { li.textContent = S.C[i].name; li.className = this.peeked.has(i) ? 'found peek' : 'found'; }
       }
+      this.lastIdx = act[act.length - 1];
+      if (act.some((i) => this.peeked.has(i))) this.drawPeeks();
       this.found += act.length;
       this.countEl.textContent = this.found;
       this.lastCredit = t;
@@ -415,10 +458,11 @@ class QuizRun {
     }
   }
   restart() { const cfg = this.cfg; this.dispose(); S.run = null; startQuiz({ ...cfg, go: true }); }
-  dispose() { this.over = true; S.map.pulse(null); }
+  dispose() { this.over = true; S.map.pulse(null); S.map.onPick = null; }
   finish(reason) {
     if (this.over) return;
     this.over = true;
+    S.map.onPick = null; S.map.pulse(null);
     const el = performance.now() - this.t0;
     const done = this.found >= this.total;
     const a = {
@@ -429,6 +473,7 @@ class QuizRun {
       ev: this.ev, col: this.col, ooo: this.ooo, kl: this.kl, kd: this.kd, tailKeys: this.seg.keys,
       ua: navigator.userAgent.includes('Mac') ? 'mac' : 'other',
     };
+    if (this.peeked.size) a.peeked = [...this.peeked].map((i) => S.C[i].id);
     a.sum = summarize(a, S.data);
     const prevPrs = S.prs;
     S.attempts.push(a);
@@ -458,10 +503,11 @@ function recordKey(run, e) {
 }
 
 // ---------- drills ----------
-function startDrill(mode) {
+function startDrill(mode, opts = {}) {
   const n = S.settings.drillSize;
   let items;
-  if (mode === 'abbrev') {
+  if (opts && opts.items) items = [...opts.items];
+  else if (mode === 'abbrev') {
     // Priority: never drilled, then low perfect-rate / extra keys / slow; a little shuffle for variety.
     items = S.cs.map((s) => ({ i: s.i, p: (s.drills ? 0 : 3) + (1 - (s.perfect ?? 0)) * 2 + (s.extra ?? 0) + (s.time && s.time > s.target ? 1 : 0) + Math.random() * 0.8 }))
       .sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.i);
@@ -645,18 +691,21 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
   }
   const target = S.settings.targetSec * 1000;
   const an = analysis(a, S.data, S.model);
-  const isPR = a.mode === 'standard' && a.done && (!prevPrs.standard || a.dur < prevPrs.standard.dur);
-  const isRegionPR = a.mode === 'region' && a.done && (!prevPrs.regions[a.meta.region] || a.dur < prevPrs.regions[a.meta.region].dur);
+  const peeked = (a.peeked || []).map((id) => S.data.idx[id]);
+  const isPR = !peeked.length && a.mode === 'standard' && a.done && (!prevPrs.standard || a.dur < prevPrs.standard.dur);
+  const isRegionPR = !peeked.length && a.mode === 'region' && a.done && (!prevPrs.regions[a.meta.region] || a.dur < prevPrs.regions[a.meta.region].dur);
+  if (peeked.length) S.keys['drill:peeked'] = () => startDrill('weak', { items: peeked });
   const tgt = a.mode === 'region' ? regionTarget(a.meta.region) : a.mode === 'standard' || (a.mode === 'sequence' && !a.meta.chunk) ? target : null;
   app.innerHTML = `
     <div class="result">
-      <div class="big"><div class="k">${a.done ? (isPR || isRegionPR ? 'new best' : 'time') : a.end === 'time' ? 'time up' : 'gave up at'}</div><div class="v ${isPR || isRegionPR ? 'pr' : ''}">${fmt(a.dur)}</div></div>
+      <div class="big"><div class="k">${a.done ? (isPR || isRegionPR ? 'new best' : peeked.length ? 'time · assisted' : 'time') : a.end === 'time' ? 'time up' : 'gave up at'}</div><div class="v ${isPR || isRegionPR ? 'pr' : ''}">${fmt(a.dur)}</div></div>
       <div class="big"><div class="k">found</div><div class="v">${s.found}<span>/${a.total}</span></div></div>
       <div class="big small"><div class="k">${esc(title || a.mode)}</div><div class="v">${s.wpm.toFixed(0)}<span> wpm</span></div></div>
     </div>
     <div class="again"><a class="startbar" href="${location.pathname}${location.search}" data-key="Enter">press <kbd>enter</kbd> to play again</a><a href="./" data-nav="menu" class="home-link"><kbd>esc</kbd> home</a></div>
     <div class="mapwrap" id="mapwrap"></div>
     ${missed.length ? `<h2>Missed (${missed.length})</h2><p class="missed">${missed.map((i) => esc(S.C[i].name)).join(' · ')}</p>` : ''}
+    ${peeked.length ? `<h2>Peeked (${peeked.length})</h2><p class="peeked">${peeked.map((i) => `${esc(S.C[i].name)} <code>${esc(S.stepOf[i].t.toLowerCase())}</code>`).join(' · ')}</p><p><button class="btn" data-key="drill:peeked">drill these</button> <span class="mute small">they also go to the top of weak spots</span></p>` : ''}
     <details class="more"><summary>More stats</summary>
     <div class="cards">
       ${statCard('Time', fmt(a.dur), tgt ? `target ${fmt(tgt)} · ${a.dur <= tgt ? 'under' : '+' + fmt(a.dur - tgt)}` : '', tgt && a.done && a.dur <= tgt ? 'good' : '')}
