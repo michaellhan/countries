@@ -142,9 +142,16 @@ svg.world { display: block; width: 100%; height: auto; cursor: grab; touch-actio
 svg.world .ocean { fill: var(--ocean); }
 svg.world .other { fill: var(--other); stroke: var(--land-line); stroke-width: .35; vector-effect: non-scaling-stroke; }
 svg.world .ctry { fill: var(--land); stroke: var(--land-line); stroke-width: .5; vector-effect: non-scaling-stroke; transition: fill .25s var(--ease); }
-svg.world .dot { stroke-width: .8; }
+svg.world .halo { fill: #5b636d; fill-opacity: .6; stroke: none; }
+svg.world .halo.found { fill: var(--found); fill-opacity: .45; }
+svg.world .halo.missed { fill: var(--missed); fill-opacity: .5; }
+svg.world .halo.off { fill: #3a3c40; fill-opacity: .5; }
+svg.world .halo.off.found { fill: #56704a; }
+svg.world .halo.flash, svg.world .halo.target { fill: var(--accent); fill-opacity: .6; }
 svg.world .ctry.found { fill: var(--found); }
+svg.world .ctry.peek { fill: #7d6a1e; }
 svg.world .ctry.missed { fill: var(--missed); }
+svg.world .ctry.found.peek { fill: var(--accent); }
 svg.world .ctry.off { fill: #36383c; stroke: #2e3033; }
 svg.world .ctry.off.found { fill: #56704a; }
 svg.world .ctry.flash, svg.world .ctry.target { fill: var(--accent); }
@@ -160,6 +167,15 @@ svg.world .heat { stroke: var(--land-line); }
 .rt li.found { color: var(--green); }
 .rt li.missed { color: var(--red); background: var(--red-bg); }
 .rt li.off { color: #8a8c90; }
+.rt li.peek { color: #b8961a; font-style: italic; }
+.rt li.found.peek { color: var(--accent); font-style: normal; }
+.overlay .rt li:not(.found):not(.off):empty { cursor: help; }
+.overlay .rt li:not(.found):not(.off):empty:hover { background: var(--raise); }
+.peeks { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+.peeks:empty { display: none; }
+.peekchip { font-size: 12.5px; color: var(--accent); background: rgba(226,183,20,.1); border-radius: 6px; padding: 3px 8px; }
+.peekchip code { color: var(--ink); margin-left: 4px; }
+p.peeked code { color: var(--mute); }
 .hint { position: fixed; right: 18px; top: 70px; width: 260px; background: var(--panel); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); z-index: 5; }
 .hint .row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .hint .row:first-of-type { color: var(--ink); font-weight: 600; }

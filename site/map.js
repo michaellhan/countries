@@ -20,13 +20,23 @@ export class WorldMap {
     // The world is drawn once in #wg; <use> copies left and right let views cross the date line (Oceania),
     // and are shown only when the view reaches past an edge.
     let html = `<rect class="ocean" x="-${map.w + 2000}" y="-2000" width="${3 * map.w + 4000}" height="${map.h + 4000}"/><g id="wg"><path class="other" d="${map.other}"/>`;
+    // Small countries get a pale halo (like JetPunk's) around their islands, drawn under the land so the
+    // real shapes stay visible; it takes the same found/missed colours and never shrinks below a dot.
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
-      if (m.d) html += `<path class="ctry" id="m-${c.id}" data-i="${i}" d="${m.d}"/>`;
+      if (!m.dot) return;
+      let rx = 0, ry = 0, hx = m.x, hy = m.y;
+      const n = (m.d || '').match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+      if (n.length >= 2) {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (let k = 0; k + 1 < n.length; k += 2) { x0 = Math.min(x0, n[k]); x1 = Math.max(x1, n[k]); y0 = Math.min(y0, n[k + 1]); y1 = Math.max(y1, n[k + 1]); }
+        if (x1 - x0 < 60) { hx = (x0 + x1) / 2; hy = (y0 + y1) / 2; rx = (x1 - x0) / 2 + 2.2; ry = (y1 - y0) / 2 + 2.2; }
+      }
+      html += `<ellipse class="ctry dot halo" id="d-${c.id}" data-i="${i}" data-base="ctry dot halo" data-rx="${rx.toFixed(2)}" data-ry="${ry.toFixed(2)}" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" rx="3.2" ry="3.2"/>`;
     });
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
-      if (m.dot) html += `<circle class="ctry dot" id="d-${c.id}" data-i="${i}" cx="${m.x}" cy="${m.y}" r="3.2"/>`;
+      if (m.d) html += `<path class="ctry" id="m-${c.id}" data-i="${i}" d="${m.d}"/>`;
     });
     html += `<circle class="pulse" r="10" cx="-99" cy="-99"/></g>`;
     svg.innerHTML = html;
@@ -53,7 +63,7 @@ export class WorldMap {
     this.tip = el.querySelector('.maptip');
     this.els = countries.map(() => []);
     for (const e of svg.querySelectorAll('.ctry')) this.els[+e.dataset.i].push(e);
-    this.dots = [...svg.querySelectorAll('circle.dot')];
+    this.dots = [...svg.querySelectorAll('ellipse.halo')].map((e) => [e, +e.dataset.rx, +e.dataset.ry]);
     this.pulses = [...svg.querySelectorAll('.pulse')];
     this.cur = { ...this.full };
     this.goal = { ...this.full };
@@ -66,7 +76,7 @@ export class WorldMap {
   // ---- country state ----
   set(idx, cls, on = true) { for (const el of this.els[idx]) el.classList.toggle(cls, on); }
   clear() {
-    for (const list of this.els) for (const el of list) { el.setAttribute('class', el.tagName === 'circle' ? 'ctry dot' : 'ctry'); el.removeAttribute('style'); }
+    for (const list of this.els) for (const el of list) { el.setAttribute('class', el.dataset.base || 'ctry'); el.removeAttribute('style'); }
     this.pulse(null);
   }
   heat(idx, color) { for (const el of this.els[idx]) el.style.fill = color; }
@@ -96,8 +106,9 @@ export class WorldMap {
     this.svg.setAttribute('viewBox', `${(cx - w / 2).toFixed(2)} ${(cy - h / 2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
     // Dots and the pulse ring shrink in map units as you zoom, so they grow gently on screen instead of 40x.
     const k = Math.pow(this.full.w / w, 0.7);
-    const r = (3.2 / k).toFixed(3);
-    if (r !== this.lastR) { this.lastR = r; for (const d of this.dots) d.setAttribute('r', r); for (const p of this.pulses) p.setAttribute('r', (10 / k).toFixed(3)); }
+    const r = (4 / k).toFixed(3);
+    if (r !== this.lastR) { this.lastR = r; const rr = +r;
+      for (const [e, bx, by] of this.dots) { e.setAttribute('rx', Math.max(bx, rr).toFixed(2)); e.setAttribute('ry', Math.max(by, rr).toFixed(2)); } for (const p of this.pulses) p.setAttribute('r', (10 / k).toFixed(3)); }
     this.el.classList.toggle('zoomed', this.zoomed);
   }
   // Snap: set the view now. Otherwise ease toward it (wheel, buttons, double-click, drill fits).
@@ -130,6 +141,14 @@ export class WorldMap {
   toMap(clientX, clientY, v = this.cur) {
     const r = this.svg.getBoundingClientRect(), h = v.w / this.ar;
     return [v.cx - v.w / 2 + ((clientX - r.left) / r.width) * v.w, v.cy - h / 2 + ((clientY - r.top) / r.height) * h];
+  }
+  // Bring a country into view if it's off-screen, keeping the zoom.
+  show(idx) {
+    const m = this.map.countries[this.countries[idx].id], v = this.goal, h = v.w / this.ar;
+    let x = m.x;
+    const W = this.map.w;
+    if (Math.abs(x + W - v.cx) < Math.abs(x - v.cx)) x += W; else if (Math.abs(x - W - v.cx) < Math.abs(x - v.cx)) x -= W;
+    if (Math.abs(x - v.cx) > v.w * 0.42 || Math.abs(m.y - v.cy) > h * 0.42) this.go({ cx: x, cy: m.y, w: v.w });
   }
   view(box) { this.go({ cx: box[0] + box[2] / 2, cy: box[1] + box[3] / 2, w: box[2] }, true); }
   reset() { this.home = { ...this.full }; this.go(this.full, true); }
@@ -189,7 +208,13 @@ export class WorldMap {
       this.startGesture();
     });
     const end = (e) => {
-      if (!this.ptrs.delete(e.pointerId)) return;
+      if (!this.ptrs.has(e.pointerId)) return;
+      // A click (no drag, one finger) on a country: tell whoever is listening (the run uses it to reveal).
+      if (e.type === 'pointerup' && this.ptrs.size === 1 && this.g && !this.g.moved && this.onPick) {
+        const t = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.ctry');
+        if (t && this.svg.contains(t)) this.onPick(+t.dataset.i);
+      }
+      this.ptrs.delete(e.pointerId);
       if (this.ptrs.size) this.startGesture(); else { this.g = null; el.classList.remove('dragging'); }
     };
     svg.addEventListener('pointerup', end);
@@ -230,7 +255,7 @@ export class WorldMap {
   hover(e) {
     const t = e.target.closest?.('.ctry');
     const i = t ? +t.dataset.i : undefined;
-    const shown = t && (t.style.fill || /\b(found|missed|target|flash)\b/.test(t.getAttribute('class')));
+    const shown = t && (t.style.fill || /\b(found|missed|target|flash|peek)\b/.test(t.getAttribute('class')));
     if (i == null || !shown) { this.tip.hidden = true; return; }
     const r = this.el.getBoundingClientRect();
     this.tip.textContent = this.countries[i].name;
