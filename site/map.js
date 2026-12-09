@@ -20,25 +20,35 @@ export class WorldMap {
     // The world is drawn once in #wg; <use> copies left and right let views cross the date line (Oceania),
     // and are shown only when the view reaches past an edge.
     let html = `<rect class="ocean" x="-${map.w + 2000}" y="-2000" width="${3 * map.w + 4000}" height="${map.h + 4000}"/><g id="wg"><path class="other" d="${map.other}"/>`;
-    // Small countries get a ring a fixed few pixels wide, centred on their islands, drawn above the land.
-    // It hides only once the country's actual land (not its spread) is big enough to see on screen.
+    // Small countries get rings drawn above the land. While the whole country is small on screen, one ring
+    // wraps all of it; once it spreads out, each island still too small to see gets its own ring.
     let top = '';
+    const ring = (i, cx, cy, kind, w, h) => `<ellipse class="ctry dot halo${Math.max(w, h) < 0.4 ? ' speck' : ''}" data-i="${i}" data-base="ctry dot halo${Math.max(w, h) < 0.4 ? ' speck' : ''}" data-k="${kind}" data-w="${w.toFixed(2)}" data-h="${h.toFixed(2)}" cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" rx="3" ry="3"/>`;
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
-      let hx = m.x, hy = m.y, area = 0;
-      const subs = (m.d || '').split('M').filter(Boolean);
-      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const sub of subs) {
+      if (!m.dot && (m.a ?? 0) >= 20) return; // big enough to always see
+      const isl = [];
+      for (const sub of (m.d || '').split('M').filter(Boolean)) {
         const n = sub.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
-        let a2 = 0;
-        for (let k = 0; k + 3 < n.length; k += 2) a2 += n[k] * n[k + 3] - n[k + 2] * n[k + 1];
-        area += Math.abs(a2) / 2;
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (let k = 0; k + 1 < n.length; k += 2) { x0 = Math.min(x0, n[k]); x1 = Math.max(x1, n[k]); y0 = Math.min(y0, n[k + 1]); y1 = Math.max(y1, n[k + 1]); }
+        if (x0 < Infinity) isl.push([x0, y0, x1, y1]);
       }
-      area = m.a ?? area;
-      if (!m.dot && area >= 20) return; // big enough to always see; Solomon Is., Vanuatu, Fiji, Jamaica… get one
-      if (x1 - x0 < 60) { hx = (x0 + x1) / 2; hy = (y0 + y1) / 2; }
-      top += `<ellipse class="ctry dot halo" id="d-${c.id}" data-i="${i}" data-base="ctry dot halo" data-s="${Math.sqrt(area).toFixed(3)}" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" rx="3.2" ry="3.2"/>`;
+      // Merge islands that touch (within 1.5 map units) so a cluster gets one ring, not ten.
+      for (let again = true; again;) {
+        again = false;
+        for (let p = 0; p < isl.length && !again; p++) for (let q = p + 1; q < isl.length; q++) {
+          const A = isl[p], B = isl[q];
+          if (A[0] - 1.5 <= B[2] && B[0] - 1.5 <= A[2] && A[1] - 1.5 <= B[3] && B[1] - 1.5 <= A[3]) {
+            isl[p] = [Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[2], B[2]), Math.max(A[3], B[3])]; isl.splice(q, 1); again = true; break;
+          }
+        }
+      }
+      if (!isl.length) { top += ring(i, m.x, m.y, 'c', 0, 0); return; }
+      const X0 = Math.min(...isl.map((b) => b[0])), X1 = Math.max(...isl.map((b) => b[2]));
+      const Y0 = Math.min(...isl.map((b) => b[1])), Y1 = Math.max(...isl.map((b) => b[3]));
+      if (X1 - X0 < 60) top += ring(i, (X0 + X1) / 2, (Y0 + Y1) / 2, 'c', X1 - X0, Y1 - Y0);
+      if (isl.length > 1 || X1 - X0 >= 60) for (const [x0, y0, x1, y1] of isl) top += ring(i, (x0 + x1) / 2, (y0 + y1) / 2, 'i', x1 - x0, y1 - y0);
     });
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
@@ -70,7 +80,14 @@ export class WorldMap {
     this.tip = el.querySelector('.maptip');
     this.els = countries.map(() => []);
     for (const e of svg.querySelectorAll('.ctry')) this.els[+e.dataset.i].push(e);
-    this.dots = [...svg.querySelectorAll('ellipse.halo')].map((e) => [e, +e.dataset.s]);
+    this.dots = [...svg.querySelectorAll('ellipse.halo')].map((e) => ({ e, i: +e.dataset.i, k: e.dataset.k, w: +e.dataset.w, h: +e.dataset.h }));
+    // Per country: does it have a whole-country ring (its size decides when island rings take over)?
+    this.whole = new Map();
+    for (const d of this.dots) if (d.k === 'c') this.whole.set(d.i, Math.max(d.w, d.h));
+    // Largest single island per country: once that is clearly visible, the country needs no ring at all.
+    this.big = new Map();
+    for (const d of this.dots) if (d.k === 'i') this.big.set(d.i, Math.max(this.big.get(d.i) || 0, d.w, d.h));
+    for (const [i, W] of this.whole) if (!this.big.has(i)) this.big.set(i, W);
     this.pulses = [...svg.querySelectorAll('.pulse')];
     this.cur = { ...this.full };
     this.goal = { ...this.full };
@@ -117,11 +134,15 @@ export class WorldMap {
     const key = ppu.toFixed(3);
     if (key !== this.lastPpu) {
       this.lastPpu = key;
-      const r = (5 / ppu).toFixed(3);
-      for (const [e, size] of this.dots) {
-        const hide = size * ppu > 12;
-        e.setAttribute('display', hide ? 'none' : 'inline');
-        if (!hide) { e.setAttribute('rx', r); e.setAttribute('ry', r); }
+      const PAD = 4, MIN = 5, WHOLE_MAX = 22, SEEN = 14; // screen pixels
+      for (const d of this.dots) {
+        const W = this.whole.get(d.i);
+        const wholeOn = W != null && (W * ppu) / 2 + PAD <= WHOLE_MAX && (this.big.get(d.i) || 0) * ppu < SEEN;
+        let show, r;
+        if (d.k === 'c') { show = wholeOn; r = Math.max(MIN, (Math.max(d.w, d.h) * ppu) / 2 + PAD); }
+        else { show = !wholeOn && Math.max(d.w, d.h) * ppu < SEEN; r = Math.max(MIN, (Math.max(d.w, d.h) * ppu) / 2 + PAD); }
+        d.e.setAttribute('display', show ? 'inline' : 'none');
+        if (show) { const rr = (r / ppu).toFixed(3); d.e.setAttribute('rx', rr); d.e.setAttribute('ry', rr); }
       }
       const k = Math.pow(this.full.w / w, 0.7);
       for (const p of this.pulses) p.setAttribute('r', (10 / k).toFixed(3));
