@@ -20,21 +20,25 @@ export class WorldMap {
     // The world is drawn once in #wg; <use> copies left and right let views cross the date line (Oceania),
     // and are shown only when the view reaches past an edge.
     let html = `<rect class="ocean" x="-${map.w + 2000}" y="-2000" width="${3 * map.w + 4000}" height="${map.h + 4000}"/><g id="wg"><path class="other" d="${map.other}"/>`;
-    // Small countries get a pale halo (like JetPunk's) around their islands, drawn under the land so the
-    // real shapes stay visible; it takes the same found/missed colours and never shrinks below a dot.
+    // Small countries get a ring a fixed few pixels wide, centred on their islands, drawn above the land.
+    // It hides only once the country's actual land (not its spread) is big enough to see on screen.
     let top = '';
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
-      if (!m.dot) return;
-      let rx = 0, ry = 0, hx = m.x, hy = m.y;
-      const n = (m.d || '').match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
-      if (n.length >= 2) {
-        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      let hx = m.x, hy = m.y, area = 0;
+      const subs = (m.d || '').split('M').filter(Boolean);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const sub of subs) {
+        const n = sub.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+        let a2 = 0;
+        for (let k = 0; k + 3 < n.length; k += 2) a2 += n[k] * n[k + 3] - n[k + 2] * n[k + 1];
+        area += Math.abs(a2) / 2;
         for (let k = 0; k + 1 < n.length; k += 2) { x0 = Math.min(x0, n[k]); x1 = Math.max(x1, n[k]); y0 = Math.min(y0, n[k + 1]); y1 = Math.max(y1, n[k + 1]); }
-        if (x1 - x0 < 60) { hx = (x0 + x1) / 2; hy = (y0 + y1) / 2; rx = x1 - x0; ry = y1 - y0; }
       }
-      // Microstates (Vatican, San Marino, Monaco…) sit inside a neighbour, so their halo goes on top.
-      (Math.max(rx, ry) < 4.5 ? (top += `<ellipse class="ctry dot halo" id="d-${c.id}" data-i="${i}" data-base="ctry dot halo" data-rx="${rx.toFixed(2)}" data-ry="${ry.toFixed(2)}" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" rx="3.2" ry="3.2"/>`) : (html += `<ellipse class="ctry dot halo" id="d-${c.id}" data-i="${i}" data-base="ctry dot halo" data-rx="${rx.toFixed(2)}" data-ry="${ry.toFixed(2)}" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" rx="3.2" ry="3.2"/>`));
+      area = m.a ?? area;
+      if (!m.dot && area >= 20) return; // big enough to always see; Solomon Is., Vanuatu, Fiji, Jamaica… get one
+      if (x1 - x0 < 60) { hx = (x0 + x1) / 2; hy = (y0 + y1) / 2; }
+      top += `<ellipse class="ctry dot halo" id="d-${c.id}" data-i="${i}" data-base="ctry dot halo" data-s="${Math.sqrt(area).toFixed(3)}" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" rx="3.2" ry="3.2"/>`;
     });
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
@@ -66,7 +70,7 @@ export class WorldMap {
     this.tip = el.querySelector('.maptip');
     this.els = countries.map(() => []);
     for (const e of svg.querySelectorAll('.ctry')) this.els[+e.dataset.i].push(e);
-    this.dots = [...svg.querySelectorAll('ellipse.halo')].map((e) => [e, +e.dataset.rx, +e.dataset.ry]);
+    this.dots = [...svg.querySelectorAll('ellipse.halo')].map((e) => [e, +e.dataset.s]);
     this.pulses = [...svg.querySelectorAll('.pulse')];
     this.cur = { ...this.full };
     this.goal = { ...this.full };
@@ -114,8 +118,8 @@ export class WorldMap {
     if (key !== this.lastPpu) {
       this.lastPpu = key;
       const r = (5 / ppu).toFixed(3);
-      for (const [e, bx, by] of this.dots) {
-        const hide = Math.max(bx, by) * ppu > 16;
+      for (const [e, size] of this.dots) {
+        const hide = size * ppu > 12;
         e.setAttribute('display', hide ? 'none' : 'inline');
         if (!hide) { e.setAttribute('rx', r); e.setAttribute('ry', r); }
       }

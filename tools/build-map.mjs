@@ -78,7 +78,7 @@ for (const [name, code] of src.answers) {
     [lon, lat] = DOT_ONLY[code];
   }
   [cx, cy] = proj([lon, lat]);
-  out.countries[code] = { d, x: +cx.toFixed(1), y: +cy.toFixed(1), dot: area < 12 ? 1 : 0 };
+  out.countries[code] = { d, x: +cx.toFixed(1), y: +cy.toFixed(1), dot: area < 12 ? 1 : 0, a: +area.toFixed(1) };
   geo[code] = { lat: +lat.toFixed(3), lon: +lon.toFixed(3) };
 }
 const others = land.features.filter((f) => !used.has(f.properties.name));
