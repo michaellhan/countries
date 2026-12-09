@@ -12,7 +12,9 @@ export class WorldMap {
     this.map = map;
     this.countries = countries;
     this.ar = map.w / map.h;
-    this.full = { cx: map.w / 2, cy: map.h / 2, w: map.w };
+    // Whole-world view: the edge falls at 168.5°W (Bering Strait) instead of the date line, so Fiji, Tonga,
+    // Samoa and Tuvalu stay with the rest of Oceania. x is linear in longitude (Miller), period map.w.
+    this.full = { cx: map.w / 2 + (11.5 / 360) * map.w, cy: map.h / 2, w: map.w };
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${map.w} ${map.h}`);
     svg.setAttribute('class', 'world');
@@ -20,10 +22,11 @@ export class WorldMap {
     // The world is drawn once in #wg; <use> copies left and right let views cross the date line (Oceania),
     // and are shown only when the view reaches past an edge.
     let html = `<rect class="ocean" x="-${map.w + 2000}" y="-2000" width="${3 * map.w + 4000}" height="${map.h + 4000}"/><g id="wg"><path class="other" d="${map.other}"/>`;
-    // Small countries get rings drawn above the land. While the whole country is small on screen, one ring
-    // wraps all of it; once it spreads out, each island still too small to see gets its own ring.
-    let top = '';
-    const ring = (i, cx, cy, kind, w, h) => `<ellipse class="ctry dot halo${Math.max(w, h) < 0.4 ? ' speck' : ''}" data-i="${i}" data-base="ctry dot halo${Math.max(w, h) < 0.4 ? ' speck' : ''}" data-k="${kind}" data-w="${w.toFixed(2)}" data-h="${h.toFixed(2)}" cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" rx="3" ry="3"/>`;
+    // Small countries get dot markers drawn above the land. While the whole country is small on screen, one
+    // dot marks all of it; once it spreads out, each island still too small to see gets its own dot.
+    // Each dot sits on a larger transparent hit circle so tiny countries are easy to point at.
+    const marks = [];
+    const mark = (i, cx, cy, kind, w, h) => marks.push({ i, cx, cy, kind, w, h });
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
       if (!m.dot && (m.a ?? 0) >= 20) return; // big enough to always see
@@ -34,7 +37,7 @@ export class WorldMap {
         for (let k = 0; k + 1 < n.length; k += 2) { x0 = Math.min(x0, n[k]); x1 = Math.max(x1, n[k]); y0 = Math.min(y0, n[k + 1]); y1 = Math.max(y1, n[k + 1]); }
         if (x0 < Infinity) isl.push([x0, y0, x1, y1]);
       }
-      // Merge islands that touch (within 1.5 map units) so a cluster gets one ring, not ten.
+      // Merge islands that touch (within 1.5 map units) so a cluster gets one dot, not ten.
       for (let again = true; again;) {
         again = false;
         for (let p = 0; p < isl.length && !again; p++) for (let q = p + 1; q < isl.length; q++) {
@@ -44,12 +47,17 @@ export class WorldMap {
           }
         }
       }
-      if (!isl.length) { top += ring(i, m.x, m.y, 'c', 0, 0); return; }
+      if (!isl.length) return mark(i, m.x, m.y, 'c', 0, 0);
       const X0 = Math.min(...isl.map((b) => b[0])), X1 = Math.max(...isl.map((b) => b[2]));
       const Y0 = Math.min(...isl.map((b) => b[1])), Y1 = Math.max(...isl.map((b) => b[3]));
-      if (X1 - X0 < 60) top += ring(i, (X0 + X1) / 2, (Y0 + Y1) / 2, 'c', X1 - X0, Y1 - Y0);
-      if (isl.length > 1 || X1 - X0 >= 60) for (const [x0, y0, x1, y1] of isl) top += ring(i, (x0 + x1) / 2, (y0 + y1) / 2, 'i', x1 - x0, y1 - y0);
+      if (X1 - X0 < 60) mark(i, (X0 + X1) / 2, (Y0 + Y1) / 2, 'c', X1 - X0, Y1 - Y0);
+      if (isl.length > 1 || X1 - X0 >= 60) for (const [x0, y0, x1, y1] of isl) mark(i, (x0 + x1) / 2, (y0 + y1) / 2, 'i', x1 - x0, y1 - y0);
     });
+    // Smallest on top, so a microstate's dot is never hidden under a neighbour's.
+    marks.sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h));
+    const at = (d) => `data-i="${d.i}" data-k="${d.kind}" data-w="${d.w.toFixed(2)}" data-h="${d.h.toFixed(2)}" cx="${d.cx.toFixed(2)}" cy="${d.cy.toFixed(2)}" r="3"`;
+    let top = marks.map((d) => `<circle class="ctry dot" data-base="ctry dot" ${at(d)}/>`).join('');
+    top += marks.map((d) => `<circle class="hit" ${at(d)}/>`).join('');
     countries.forEach((c, i) => {
       const m = map.countries[c.id];
       if (m.d) html += `<path class="ctry" id="m-${c.id}" data-i="${i}" d="${m.d}"/>`;
@@ -72,7 +80,8 @@ export class WorldMap {
 
     const el = document.createElement('div');
     el.className = 'mapbox';
-    el.innerHTML = `<div class="mapctl"><button type="button" tabindex="-1" data-z="in" aria-label="Zoom in" title="Zoom in">+</button><button type="button" tabindex="-1" data-z="out" aria-label="Zoom out" title="Zoom out">−</button><button type="button" tabindex="-1" data-z="fit" aria-label="Fit map" title="Fit">⤢</button></div><div class="maptip" hidden></div>`;
+    const ic = (d) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
+    el.innerHTML = `<div class="mapctl"><button type="button" tabindex="-1" data-z="in" aria-label="Zoom in" title="Zoom in">${ic('M8 3.5v9M3.5 8h9')}</button><button type="button" tabindex="-1" data-z="out" aria-label="Zoom out" title="Zoom out">${ic('M3.5 8h9')}</button><button type="button" tabindex="-1" data-z="fit" aria-label="Fit map" title="Fit">${ic('M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3')}</button></div><div class="maptip" hidden></div>`;
     el.prepend(svg);
     container.replaceChildren(el);
     this.el = el;
@@ -80,7 +89,7 @@ export class WorldMap {
     this.tip = el.querySelector('.maptip');
     this.els = countries.map(() => []);
     for (const e of svg.querySelectorAll('.ctry')) this.els[+e.dataset.i].push(e);
-    this.dots = [...svg.querySelectorAll('ellipse.halo')].map((e) => ({ e, i: +e.dataset.i, k: e.dataset.k, w: +e.dataset.w, h: +e.dataset.h }));
+    this.dots = [...svg.querySelectorAll('circle.dot, circle.hit')].map((e) => ({ e, hit: e.classList.contains('hit'), i: +e.dataset.i, k: e.dataset.k, w: +e.dataset.w, h: +e.dataset.h }));
     // Per country: does it have a whole-country ring (its size decides when island rings take over)?
     this.whole = new Map();
     for (const d of this.dots) if (d.k === 'c') this.whole.set(d.i, Math.max(d.w, d.h));
@@ -102,6 +111,7 @@ export class WorldMap {
   set(idx, cls, on = true) { for (const el of this.els[idx]) el.classList.toggle(cls, on); }
   clear() {
     for (const list of this.els) for (const el of list) { el.setAttribute('class', el.dataset.base || 'ctry'); el.removeAttribute('style'); }
+    this.hotI = null;
     this.pulse(null);
   }
   heat(idx, color) { for (const el of this.els[idx]) el.style.fill = color; }
@@ -118,7 +128,7 @@ export class WorldMap {
     // Horizontally the world repeats, so any centre works; keep it within one world-width of the original.
     let cx = v.cx;
     const W = this.map.w;
-    if (w >= W - 0.5) cx = W / 2;
+    if (w >= W - 0.5) cx = this.full.cx;
     const cy = Math.min(this.map.h - h / 2, Math.max(h / 2, v.cy));
     return { cx, cy, w };
   }
@@ -129,20 +139,19 @@ export class WorldMap {
     if (left !== this.wl) { this.wl = left; this.wraps[0].setAttribute('display', left ? 'inline' : 'none'); }
     if (right !== this.wr) { this.wr = right; this.wraps[1].setAttribute('display', right ? 'inline' : 'none'); }
     this.svg.setAttribute('viewBox', `${(cx - w / 2).toFixed(2)} ${(cy - h / 2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
-    // Small-country rings: a fixed ~5 px on screen, hidden once the real shape is big enough to see.
-    const ppu = (this.svg.clientWidth || 1000) / w;
-    const key = ppu.toFixed(3);
+    // Small-country dots: a fixed few pixels on screen (a little smaller on a narrow map), hidden once the
+    // real shape is big enough to see.
+    const px = this.svg.clientWidth || 1000, ppu = px / w;
+    const key = ppu.toFixed(3) + '/' + px;
     if (key !== this.lastPpu) {
       this.lastPpu = key;
-      const PAD = 4, MIN = 5, WHOLE_MAX = 22, SEEN = 14; // screen pixels
+      const R = Math.min(3.2, Math.max(2.4, px / 380)), HIT = R + 6, WHOLE_MAX = 16, SEEN = 2 * R + 4; // screen pixels
       for (const d of this.dots) {
-        const W = this.whole.get(d.i);
-        const wholeOn = W != null && (W * ppu) / 2 + PAD <= WHOLE_MAX && (this.big.get(d.i) || 0) * ppu < SEEN;
-        let show, r;
-        if (d.k === 'c') { show = wholeOn; r = Math.max(MIN, (Math.max(d.w, d.h) * ppu) / 2 + PAD); }
-        else { show = !wholeOn && Math.max(d.w, d.h) * ppu < SEEN; r = Math.max(MIN, (Math.max(d.w, d.h) * ppu) / 2 + PAD); }
+        const W = this.whole.get(d.i), size = Math.max(d.w, d.h) * ppu;
+        const wholeOn = W != null && W * ppu <= WHOLE_MAX && (this.big.get(d.i) || 0) * ppu < SEEN;
+        const show = d.k === 'c' ? wholeOn : !wholeOn && size < SEEN;
         d.e.setAttribute('display', show ? 'inline' : 'none');
-        if (show) { const rr = (r / ppu).toFixed(3); d.e.setAttribute('rx', rr); d.e.setAttribute('ry', rr); }
+        if (show) d.e.setAttribute('r', ((d.hit ? HIT : R) / ppu).toFixed(3));
       }
       const k = Math.pow(this.full.w / w, 0.7);
       for (const p of this.pulses) p.setAttribute('r', (10 / k).toFixed(3));
@@ -249,7 +258,7 @@ export class WorldMap {
       if (!this.ptrs.has(e.pointerId)) return;
       // A click (no drag, one finger) on a country: tell whoever is listening (the run uses it to reveal).
       if (e.type === 'pointerup' && this.ptrs.size === 1 && this.g && !this.g.moved && this.onPick) {
-        const t = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.ctry');
+        const t = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-i]');
         if (t && this.svg.contains(t)) this.onPick(+t.dataset.i);
       }
       this.ptrs.delete(e.pointerId);
@@ -262,7 +271,7 @@ export class WorldMap {
       this.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       this.moveGesture();
     });
-    svg.addEventListener('pointerleave', () => { this.tip.hidden = true; });
+    svg.addEventListener('pointerleave', () => { this.tip.hidden = true; this.hot(null); });
   }
   startGesture() {
     cancelAnimationFrame(this.raf); this.raf = 0;
@@ -272,6 +281,7 @@ export class WorldMap {
     const dist = pts.length > 1 ? Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) : 0;
     this.g = { v: { ...this.cur }, mid, dist, anchor: this.toMap(mid[0], mid[1]), moved: false };
     this.tip.hidden = true;
+    this.hot(null);
   }
   moveGesture() {
     const g = this.g;
@@ -290,15 +300,25 @@ export class WorldMap {
     const cy = g.anchor[1] - ((mid[1] - r.top) / r.height) * h + h / 2;
     this.go({ cx, cy, w }, true);
   }
+  // Highlight every piece of the country under the pointer (its shape, and its dots or islands).
+  hot(i) {
+    if (i === this.hotI) return;
+    if (this.hotI != null) this.set(this.hotI, 'hov', false);
+    this.hotI = i;
+    if (i != null) this.set(i, 'hov', true);
+  }
   hover(e) {
-    const t = e.target.closest?.('.ctry');
-    const i = t ? +t.dataset.i : undefined;
-    const shown = t && (t.style.fill || /\b(found|missed|target|flash|peek)\b/.test(t.getAttribute('class')));
-    if (i == null || !shown) { this.tip.hidden = true; return; }
+    if (e.pointerType !== 'mouse') return;
+    const t = e.target.closest?.('[data-i]');
+    const i = t ? +t.dataset.i : null;
+    this.hot(i);
+    const s = i != null && this.els[i][0];
+    const shown = s && (s.style.fill || /\b(found|missed|target|flash|peek)\b/.test(s.getAttribute('class')));
+    if (!shown) { this.tip.hidden = true; return; }
     const r = this.el.getBoundingClientRect();
     this.tip.textContent = this.countries[i].name;
     this.tip.hidden = false;
     const x = e.clientX - r.left, y = e.clientY - r.top;
-    this.tip.style.transform = `translate(${Math.min(x + 12, r.width - this.tip.offsetWidth - 6)}px, ${Math.max(6, y - 30)}px)`;
+    this.tip.style.transform = `translate(${Math.min(x + 12, r.width - this.tip.offsetWidth - 6)}px, ${Math.max(6, y - 32)}px)`;
   }
 }

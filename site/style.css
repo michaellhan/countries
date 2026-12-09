@@ -8,7 +8,7 @@
   --ink: #d1d0c5; --mute: #9b9d9f; --dim: #6b6e72;
   --accent: #e2b714; --accent-ink: #323437;
   --green: #8cbf5f; --green-bg: #3b4a33; --red: #ca4754; --red-bg: #4d3236; --amber: #e2b714; --blue: #6ea8d8;
-  --ocean: #26282b; --land: #46494e; --land-line: #2a2c2f; --other: #2f3134; --found: #8cbf5f; --missed: #ca4754;
+  --ocean: #252729; --land: #46494e; --land-line: #2a2c2f; --other: #34363a; --found: #74a055; --missed: #b84a55; --dot: #7a7d82;
   --mono: "Roboto Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --sans: var(--mono);
   --ease: cubic-bezier(.16, 1, .3, 1);
@@ -134,32 +134,33 @@ svg.world { display: block; width: 100%; height: auto; cursor: grab; touch-actio
 .mapbox.zoomed svg.world { touch-action: none; }
 .mapbox.dragging svg.world { cursor: grabbing; }
 .mapbox.dragging svg.world .ctry { transition: none; }
-.mapctl { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; border-radius: 8px; overflow: hidden; background: rgba(44,46,49,.88); box-shadow: 0 0 0 1px #3a3c40; }
-.mapctl button { width: 30px; height: 30px; border: 0; background: none; color: var(--mute); font: 500 16px/1 var(--mono, inherit); cursor: pointer; padding: 0; }
-.mapctl button + button { border-top: 1px solid #3a3c40; }
+.mapctl { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; padding: 2px; border-radius: 8px; background: rgba(37, 39, 41, .9); box-shadow: 0 0 0 1px var(--line-soft), 0 2px 8px rgba(0, 0, 0, .25); }
+.mapctl button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 6px; background: none; color: var(--mute); }
+.mapctl button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .mapctl button:hover { color: var(--ink); background: var(--raise); }
-.maptip { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 12px; box-shadow: 0 0 0 1px #3a3c40; }
+.maptip { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 12px; box-shadow: 0 0 0 1px var(--line), 0 4px 12px rgba(0, 0, 0, .3); }
 svg.world .ocean { fill: var(--ocean); }
-svg.world .other { fill: var(--other); stroke: var(--land-line); stroke-width: .35; vector-effect: non-scaling-stroke; }
-svg.world .ctry { fill: var(--land); stroke: var(--land-line); stroke-width: .5; vector-effect: non-scaling-stroke; transition: fill .25s var(--ease); }
-svg.world .halo { pointer-events: all; fill: none; stroke: #a3a6aa; stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-opacity: .75; }
-svg.world .halo.speck { fill: var(--land); fill-opacity: .9; }
-svg.world .halo.speck.found, svg.world .halo.speck.missed { fill-opacity: 1; }
-svg.world .halo.found { fill: var(--found); fill-opacity: .3; stroke: var(--found); stroke-opacity: 1; }
-svg.world .halo.missed { fill: var(--missed); fill-opacity: .3; stroke: var(--missed); stroke-opacity: 1; }
-svg.world .halo.off { stroke: #4a4c50; }
-svg.world .halo.off.found { fill: #56704a; }
-svg.world .halo.flash, svg.world .halo.target, svg.world .halo.peek { fill: var(--accent); fill-opacity: .35; stroke: var(--accent); stroke-opacity: 1; }
+svg.world .other { fill: var(--other); stroke: var(--land-line); stroke-width: .4; vector-effect: non-scaling-stroke; }
+svg.world .ctry { fill: var(--land); stroke: var(--land-line); stroke-width: .5; vector-effect: non-scaling-stroke; transition: fill .2s var(--ease); }
 svg.world .ctry.found { fill: var(--found); }
-svg.world .ctry.peek { fill: #7d6a1e; }
 svg.world .ctry.missed { fill: var(--missed); }
+svg.world .ctry.peek { fill: #8a7424; }
 svg.world .ctry.found.peek { fill: var(--accent); }
-svg.world .ctry.off { fill: #36383c; stroke: #2e3033; }
-svg.world .ctry.off.found { fill: #56704a; }
+svg.world .ctry.off { fill: #34363a; stroke: #2c2e31; }
+svg.world .ctry.off.found { fill: #4f6741; }
 svg.world .ctry.flash, svg.world .ctry.target { fill: var(--accent); }
-svg.world .pulse { fill: none; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; animation: pulse 1.1s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+svg.world .ctry.hov { filter: brightness(1.22); }
+/* Small-country dots: filled, with an ocean-coloured edge so they read on land and sea alike. */
+svg.world .dot { fill: var(--dot); stroke: var(--ocean); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+svg.world .dot.off { fill: #45474b; }
+svg.world .hit { fill: none; stroke: none; pointer-events: all; }
+svg.world .pulse { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; animation: pulse 1.1s ease-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes pulse { 0% { opacity: 1; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.6); } }
 svg.world .heat { stroke: var(--land-line); }
+@media (pointer: coarse) {
+  .mapctl button[data-z="in"], .mapctl button[data-z="out"] { display: none; }
+  .mapbox:not(.zoomed) .mapctl { display: none; }
+}
 .tables { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 12px; }
 .tables.cols1 { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .rt { background: var(--panel); border-radius: 8px; overflow: hidden; }
@@ -249,5 +250,11 @@ button.danger { color: var(--red); }
   .hint { position: static; width: auto; margin-top: 10px; }
   .form { grid-template-columns: 1fr; } .form .help { grid-column: 1; }
   .breakdown { grid-template-columns: 1fr 1fr 60px; }
+}
+@media (max-width: 600px) {
+  .top { flex-wrap: wrap; row-gap: 6px; }
+  .top nav { gap: 14px; }
+  .mapwrap { margin-left: -16px; margin-right: -16px; border-radius: 0; }
+  .startcover { border-radius: 0; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

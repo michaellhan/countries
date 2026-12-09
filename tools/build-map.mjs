@@ -39,7 +39,7 @@ const cleanName = (s) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 // Project everything north of -57 degrees (drop Antarctica and the far south).
 const land = feature(world, world.objects.countries);
 land.features = land.features.filter((f) => f.properties.name !== 'Antarctica' && f.properties.name !== 'Fr. S. Antarctic Lands' && f.properties.name !== 'Heard I. and McDonald Is.' && f.properties.name !== 'S. Geo. and the Is.');
-const proj = geoMiller().fitExtent([[4, 4], [W - 4, 2000]], { type: 'Sphere' });
+const proj = geoMiller().fitExtent([[0, 0], [W, 2000]], { type: "Sphere" }); // x spans exactly 0..W, so copies W apart tile seamlessly
 // Crop: latitude 84N .. 57S.
 const yTop = proj([0, 84])[1], yBot = proj([0, -57])[1];
 proj.translate([proj.translate()[0], proj.translate()[1] - yTop + 4]);
