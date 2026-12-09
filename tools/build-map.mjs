@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { feature, merge } from 'topojson-client';
 import { presimplify, simplify } from 'topojson-simplify';
-import { geoPath, geoCentroid, geoArea } from 'd3-geo';
+import { geoPath, geoCentroid, geoArea, geoDistance } from 'd3-geo';
 import { geoMiller } from 'd3-geo-projection';
 
 const require = createRequire(import.meta.url);
@@ -26,6 +26,10 @@ const DOT_ONLY = { tv: [179.19, -8.52] };
 // Kiribati's largest atoll (Kiritimati) is 3,300 km east of its capital; mark it at Tarawa instead.
 const ANCHOR = { ki: [173.0, 1.45], ru: [37.62, 55.75] }; // Russia: Moscow, so Europe's route and zoom stay in Europe
 
+// JetPunk's France and Netherlands are the European parts: overseas pieces (French Guiana, Réunion,
+// Caribbean islands…) more than ~2,500 km from the mainland are drawn as unnameable land instead.
+const MAINLAND_ONLY = new Set(['fr', 'nl']);
+const overseas = [];
 const W = 1000;
 const geoms = world.objects.countries.geometries;
 const byName = new Map(geoms.map((g) => [g.properties.name, g]));
@@ -55,6 +59,14 @@ for (const [name, code] of src.answers) {
   let d = '', cx, cy, lon, lat, area = 0;
   if (parts.length) {
     const merged = parts.length > 1 ? merge(world, parts) : feature(world, parts[0]).geometry;
+    if (MAINLAND_ONLY.has(code) && merged.type === 'MultiPolygon') {
+      const polys = merged.coordinates.map((c) => ({ type: 'Polygon', coordinates: c }));
+      const main = polys.reduce((b, p) => (geoArea(p) > geoArea(b) ? p : b));
+      const c0 = geoCentroid(main);
+      const near = (p) => geoDistance(geoCentroid(p), c0) < 0.4; // radians, ~2,500 km
+      overseas.push(...polys.filter((p) => !near(p)).map((g) => ({ type: 'Feature', properties: {}, geometry: g })));
+      merged.coordinates = polys.filter(near).map((p) => p.coordinates);
+    }
     d = path(merged);
     // Centroid of the largest polygon (so France isn't pulled toward French Guiana, US toward Alaska).
     const polys = merged.type === 'MultiPolygon' ? merged.coordinates.map((c) => ({ type: 'Polygon', coordinates: c })) : [merged];
@@ -70,7 +82,7 @@ for (const [name, code] of src.answers) {
   geo[code] = { lat: +lat.toFixed(3), lon: +lon.toFixed(3) };
 }
 const others = land.features.filter((f) => !used.has(f.properties.name));
-out.other = path({ type: 'FeatureCollection', features: others });
+out.other = path({ type: 'FeatureCollection', features: [...others, ...overseas] });
 writeFileSync(new URL('../site/data/map.json', import.meta.url), JSON.stringify(out));
 writeFileSync(new URL('../data/geo.json', import.meta.url), JSON.stringify(geo, null, 0));
 const size = JSON.stringify(out).length;

@@ -8,7 +8,7 @@
   --ink: #d1d0c5; --mute: #9b9d9f; --dim: #6b6e72;
   --accent: #e2b714; --accent-ink: #323437;
   --green: #8cbf5f; --green-bg: #3b4a33; --red: #ca4754; --red-bg: #4d3236; --amber: #e2b714; --blue: #6ea8d8;
-  --ocean: #26282b; --land: #46494e; --land-line: #2a2c2f; --other: #393b3f; --found: #8cbf5f; --missed: #ca4754;
+  --ocean: #26282b; --land: #46494e; --land-line: #2a2c2f; --other: #2f3134; --found: #8cbf5f; --missed: #ca4754;
   --mono: "Roboto Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --sans: var(--mono);
   --ease: cubic-bezier(.16, 1, .3, 1);
