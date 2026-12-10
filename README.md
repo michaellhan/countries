@@ -35,7 +35,7 @@ and checks country centroids against known capitals.
 Static ES modules in `site/` (no build step): `engine.js` (matching), `typing.js` (bigram latency model),
 `plan.js` (type-in choice and route planning), `stats.js` (analytics), `map.js`, `store.js`
 (IndexedDB + sync), `app.js` (UI). Modes: standard, regional, abbreviations, sequence, weakness,
-timed (30/60/120 s), daily, ranked shortcuts, typing. Attempts sync to the `countries` Worker + D1 (`worker/`) under a random sync key, or under your account when signed in.
+timed (30/60/120 s), daily, typing. Attempts sync to the `countries` Worker + D1 (`worker/`) under a random sync key, or under your account when signed in.
 
 ## Accounts
 Email + password, like Monkeytype (`worker/auth.js`; `login/`): PBKDF2-SHA256 (100k iterations) via
@@ -49,9 +49,7 @@ The admin is the account whose lowercased email hashes to `ADMIN_EMAIL_SHA256` (
 ## Leaderboards
 `leaderboard/?board=…&period=all|week|day` (UTC days, ISO weeks). Boards: `all`, the six continents,
 `time30`/`time60`/`time120` (most countries named before the buzzer, then the earliest last answer),
-`shortcuts` (25 random countries that have a shortcut, every other country pre-guessed; time to the last
-answer + 2 s per answer longer than the shortest or with a backspace), and `daily` (20 countries seeded
-from the UTC date, the same for everyone; today only). Only signed-in runs rank. Every finished run is
+and `daily` (20 countries seeded from the UTC date, the same for everyone; today only). Only signed-in runs rank. Every finished run is
 sent to `POST /lb/submit`; the Worker (`worker/leaderboard.js`) re-plays it through `site/engine.js`
 against the board's countries and rejects it unless every country is credited, the duration matches the
 last answer and the keystroke log, and it is no faster than 60 ms per optimal key. Personal bests from

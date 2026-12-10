@@ -228,7 +228,6 @@ export function lbBoardOf(a) {
   if (a.mode === 'standard' && a.active === 'all' && done) return 'all';
   if (a.mode === 'region' && a.meta?.region && done) return slug(a.meta.region);
   if (a.mode === 'timed' && a.meta?.secs && a.ev?.length) return 'time' + a.meta.secs;
-  if (a.mode === 'abbrev' && a.meta?.ranked && done) return 'shortcuts';
   if (a.mode === 'daily' && done && a.meta?.day === new Date().toISOString().slice(0, 10)) return 'daily';
   return null;
 }

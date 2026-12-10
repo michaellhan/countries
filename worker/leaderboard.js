@@ -2,8 +2,7 @@
 // every submitted run is re-played through the same matching engine the page uses, so a run only
 // counts if its typed answers really credit what it claims.
 //   Boards: all (196), europe..oceania (one continent), time30/time60/time120 (most countries in the
-//   time, then earliest last answer), shortcuts (25 random countries, shortest type-in, +2 s per
-//   imperfect one), daily (today's 20 countries, the same for everyone).
+//   time, then earliest last answer), daily (today's 20 countries, the same for everyone).
 //   Periods: all-time, weekly (ISO week, UTC) and daily (UTC day); the daily challenge is daily only.
 import { normalize, Matcher } from '../site/engine.js';
 import { summarize } from '../site/stats.js';
@@ -16,20 +15,15 @@ const C = data.countries;
 const ALL = C.map((c) => c.idx);
 const slug = (r) => r.toLowerCase().replace(/ /g, '-');
 export const TIMED = [30, 60, 120];
-export const SHORTCUTS_N = 25, SHORTCUT_PENALTY = 2000;
 export const BOARDS = { all: { name: 'All countries' } };
 for (const r of data.regions) BOARDS[slug(r.name)] = { name: r.name, ids: r.ids };
 for (const s of TIMED) BOARDS['time' + s] = { name: `${s < 60 ? s + ' s' : s / 60 + ' min'}`, timed: s };
-BOARDS.shortcuts = { name: 'Shortcuts' };
 BOARDS.daily = { name: 'Daily challenge', dailyOnly: true };
 
 const TOP = 100;
 const DAY_MS = 86400000;
 const MIN_TS = Date.UTC(2026, 11, 1);
 const MIN_MS_PER_KEY = 60; // 200 wpm sustained over a whole run, recall included, is not a human
-const minK = (i) => Math.min(...C[i].options.map((o) => o.k));
-// Ranked shortcuts draw from the countries that have one: a shortest answer shorter than the name.
-export const SHORTCUT_POOL = new Set(ALL.filter((i) => minK(i) < normalize(C[i].name).length));
 export function isoWeek(ms) {
   const d = new Date(ms);
   const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -48,7 +42,6 @@ export function boardOf(a) {
   if (a.mode === 'standard' && a.active === 'all') return 'all';
   if (a.mode === 'region' && typeof a.meta?.region === 'string') { const b = slug(a.meta.region); return BOARDS[b]?.ids ? b : null; }
   if (a.mode === 'timed' && TIMED.includes(a.meta?.secs)) return 'time' + a.meta.secs;
-  if (a.mode === 'abbrev' && a.meta?.ranked === true) return 'shortcuts';
   if (a.mode === 'daily' && typeof a.meta?.day === 'string') return 'daily';
   return null;
 }
@@ -84,7 +77,6 @@ export function verifyRun(a, now = Date.now()) {
   if (!Number.isFinite(a.ts) || a.ts < MIN_TS || a.ts > now + 5 * 60000) return { error: 'bad timestamp' };
   if (!Number.isFinite(a.dur) || a.dur <= 0 || a.dur > 3 * 3600000) return { error: 'bad duration' };
   if (Array.isArray(a.peeked) && a.peeked.length) return { error: 'assisted run (peeked)' };
-  if (board === 'shortcuts') return verifyShortcuts(a);
 
   const B = BOARDS[board];
   let want;
@@ -124,32 +116,6 @@ export function verifyRun(a, now = Date.now()) {
   if (s.found !== r.found) return { error: 'count does not match' };
   if (r.last < s.opt * MIN_MS_PER_KEY) return { error: 'faster than humanly possible' };
   return { board, found: r.found, dur: Math.round(dur), ts: Math.round(a.ts), wpm: +s.wpm.toFixed(1), eff: +s.eff.toFixed(3), keys: s.keys };
-}
-
-// Ranked shortcuts: 25 distinct countries, each answered with a string that credits it (every other
-// country pre-guessed, so prefixes never collide). Score: time + 2 s per answer longer than the shortest.
-function verifyShortcuts(a) {
-  if (a.done !== true || a.end !== 'complete' || !Array.isArray(a.items) || a.items.length !== SHORTCUTS_N || a.total !== SHORTCUTS_N) return { error: 'run not completed' };
-  const m = new Matcher(C), seen = new Set();
-  let prev = 0, imperfect = 0, keys = 0, opt = 0;
-  for (const it of a.items) {
-    if (!Array.isArray(it) || it.length < 8) return { error: 'bad item' };
-    const [id, t0, tf, t1, k, bs, res, typed] = it;
-    const i = data.idx[id];
-    if (i == null || seen.has(i) || !SHORTCUT_POOL.has(i)) return { error: 'bad country list' };
-    seen.add(i);
-    if (![t0, tf, t1, k, bs].every(Number.isFinite) || t0 < prev - 1 || t1 < t0) return { error: 'bad item timing' };
-    if (res === 's' || res === 'x' || typeof typed !== 'string' || !typed || normalize(typed) !== typed) return { error: 'skipped answer' };
-    m.reset(ALL.filter((j) => j !== i));
-    if (!m.test(typed).includes(i)) return { error: `“${typed}” is not ${C[i].name}` };
-    if (typed.length > minK(i) || bs > 0) imperfect++;
-    keys += Math.max(k, typed.length);
-    opt += minK(i);
-    prev = t1;
-  }
-  if (Math.abs(a.dur - prev) > 50) return { error: 'duration does not match last answer' };
-  if (prev < opt * MIN_MS_PER_KEY) return { error: 'faster than humanly possible' };
-  return { board: 'shortcuts', found: SHORTCUTS_N, imperfect, dur: Math.round(prev + imperfect * SHORTCUT_PENALTY), ts: Math.round(a.ts), wpm: +((opt / 5) / (prev / 60000)).toFixed(1), eff: +(opt / Math.max(1, keys)).toFixed(3), keys };
 }
 
 // ---- routes ----

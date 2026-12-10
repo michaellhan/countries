@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS runs (
   id TEXT NOT NULL,          -- attempt id (its data stays in attempts, under the account's k)
   board TEXT NOT NULL,
   found INTEGER NOT NULL,
-  dur INTEGER NOT NULL,      -- ranking time (ms): run time, time of last answer in timed modes, + penalties in shortcuts
+  dur INTEGER NOT NULL,      -- ranking time (ms): run time, time of last answer in timed modes
   ts INTEGER NOT NULL,
   wpm REAL, eff REAL, keys INTEGER,
   PRIMARY KEY (uid, id)
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS runs_id ON runs (id);
 CREATE INDEX IF NOT EXISTS runs_uid_ts ON runs (uid, ts);
 CREATE TABLE IF NOT EXISTS scores (
-  board TEXT NOT NULL,       -- all, europe..oceania, time30, time60, time120, shortcuts, daily
+  board TEXT NOT NULL,       -- all, europe..oceania, time30, time60, time120, daily
   period TEXT NOT NULL,      -- all | week | day
   pkey TEXT NOT NULL,        -- '' | 2026-W50 | 2026-12-10
   uid TEXT NOT NULL,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { normalize, Matcher } from '../site/engine.js';
 import { dailySet, utcDay } from '../site/daily.js';
-import { verifyRun, BOARDS, isoWeek, SHORTCUT_POOL } from '../worker/leaderboard.js';
+import { verifyRun, BOARDS, isoWeek } from '../worker/leaderboard.js';
 import { checkName, sha256 } from '../worker/auth.js';
 import worker from '../worker/worker.js';
 import { fakeD1 } from '../tools/fake-d1.mjs';
@@ -54,20 +54,6 @@ function play({ region = null, timed = 0, daily = null, ms = 150, ts = Date.now(
     dur: timed && !done ? timed * 1000 : t, done, end: done ? 'complete' : 'time', ev, col, ooo: 0, kl, kd, tailKeys: 0, ua: 'mac',
   };
 }
-// A ranked shortcuts drill: 25 countries, each typed with its shortest answer (`sloppy` adds a letter).
-function shortcuts({ ms = 150, sloppy = 0, ts = Date.now() - 60000 } = {}) {
-  const ids = [...SHORTCUT_POOL].slice(0, 25);
-  let t = 0;
-  const items = ids.map((i, n) => {
-    const o = C[i].options.reduce((a, b) => (b.k < a.k ? b : a));
-    const typed = n < sloppy ? normalize(C[i].name) : o.t;
-    const t0 = t;
-    t += ms * typed.length;
-    return [C[i].id, t0, t0 + ms, t, typed.length, 0, n < sloppy ? 'o' : 'p', typed];
-  });
-  return { id: crypto.randomUUID(), v: 1, ts, mode: 'abbrev', meta: { ranked: true }, dur: t, end: 'complete', items, kl: '', kd: [], total: 25, done: true };
-}
-
 test('real runs verify on every board', () => {
   assert.equal(verifyRun(play()).board, 'all');
   for (const r of data.regions) {
@@ -86,10 +72,7 @@ test('real runs verify on every board', () => {
   const d = verifyRun(play({ daily: today }));
   assert.equal(d.error, undefined, d.error);
   assert.equal(d.found, 20);
-  const sc = verifyRun(shortcuts({ sloppy: 3 }));
-  assert.equal(sc.error, undefined, sc.error);
-  const base = shortcuts({ sloppy: 3 }).dur;
-  assert.ok(sc.dur > base && (sc.dur - base) % 2000 === 0, `${sc.dur} vs ${base}`);
+  assert.equal(verifyRun({ id: 'x', v: 1, ts: Date.now() - 60000, mode: 'abbrev', meta: { ranked: true }, dur: 9000, end: 'complete', items: [], total: 25, done: true }).error, 'not a leaderboard mode');
 });
 
 test('forged, assisted, unfinished and impossible runs are rejected', () => {
@@ -116,12 +99,6 @@ test('forged, assisted, unfinished and impossible runs are rejected', () => {
   const wrong = play({ daily: utcDay() });
   wrong.active = C.slice(0, 20).map((c) => c.id);
   assert.ok(verifyRun(wrong).error);
-  const sc = shortcuts();
-  assert.match(verifyRun({ ...sc, items: sc.items.slice(1) }).error, /completed/);
-  const bad = shortcuts();
-  bad.items[2] = [...bad.items[2]]; bad.items[2][7] = 'XYZ';
-  assert.match(verifyRun(bad).error, /is not/);
-  assert.match(verifyRun(shortcuts({ ms: 20 })).error, /humanly/);
 });
 
 test('names and ISO weeks', () => {
@@ -208,14 +185,10 @@ test('leaderboards: guests are not ranked; boards, periods, profiles, replays an
   await call(env, 'POST', '/lb/submit', { token: A, body: { attempt: play({ timed: 60, ms: 170 }) } });
   r = await call(env, 'POST', '/lb/submit', { token: B, body: { attempt: play({ timed: 60, ms: 150 }) } });
   assert.equal(r.body.alltime.rank, 1);
-  // Daily challenge and shortcuts.
+  // Daily challenge.
   r = await call(env, 'POST', '/lb/submit', { token: A, body: { attempt: play({ daily: utcDay() }) } });
   assert.equal(r.body.daily.rank, 1);
   assert.equal(r.body.alltime, null);
-  r = await call(env, 'POST', '/lb/submit', { token: A, body: { attempt: shortcuts({ sloppy: 1 }) } });
-  assert.equal(r.body.alltime.rank, 1);
-  r = await call(env, 'POST', '/lb/submit', { token: B, body: { attempt: shortcuts() } });
-  assert.equal(r.body.alltime.rank, 1);
 
   r = await call(env, 'GET', '/lb?board=all');
   assert.deepEqual(r.body.rows.map((x) => x.name), ['Ana', 'Boss']);
@@ -234,9 +207,9 @@ test('leaderboards: guests are not ranked; boards, periods, profiles, replays an
   // Profile and replay.
   const p = (await call(env, 'GET', '/lb/profile?name=ANA')).body;
   assert.equal(p.name, 'Ana');
-  assert.ok(p.bests.all.rank === 1 && p.bests.time60 && p.bests.shortcuts);
+  assert.ok(p.bests.all.rank === 1 && p.bests.time60 && !p.bests.shortcuts);
   assert.equal(p.trend.length, 2);
-  assert.ok(p.recent.length >= 5);
+  assert.ok(p.recent.length >= 4);
   const run = (await call(env, 'GET', '/lb/run?id=' + p.bests.all.id)).body;
   assert.equal(run.name, 'Ana');
   assert.equal(run.attempt.ev.length > 100, true);

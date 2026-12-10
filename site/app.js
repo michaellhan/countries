@@ -25,7 +25,7 @@ const slug = (r) => r.toLowerCase().replace(/ /g, '-');
 const PAGE = { menu: '', stats: 'stats/', study: 'route/', settings: 'settings/', help: 'help/', pickRegion: 'regional/', pickChunk: 'sequence/', leaderboard: 'leaderboard/', login: 'login/', profile: 'u/', replay: 'replay/' };
 const TITLE = { leaderboard: 'Leaderboard', login: 'Sign in', profile: 'Profile', replay: 'Replay', stats: 'Stats', study: 'Route', settings: 'Settings', help: 'Keys & rules', pickRegion: 'Regional practice', pickChunk: 'Sequence' };
 function runPath(o) {
-  if (o.drill) return o.ranked ? 'shortcuts/' : o.drill === 'abbrev' ? 'abbreviations/' : 'weakness/';
+  if (o.drill) return o.drill === 'abbrev' ? 'abbreviations/' : 'weakness/';
   if (o.mode === 'timed') return 'time/?s=' + o.secs;
   if (o.mode === 'daily') return 'daily/';
   if (o.mode === 'region') return 'regional/?region=' + slug(o.region);
@@ -58,7 +58,6 @@ function openPath() {
     if (seg === 'replay') S.replayId = q.get('id') || '';
     if (seg === 'time' && TIMED.includes(+q.get('s'))) return startQuiz({ mode: 'timed', secs: +q.get('s') });
     if (seg === 'daily') return startQuiz({ mode: 'daily', day: utcDay() });
-    if (seg === 'shortcuts') return startDrill('abbrev', { ranked: true });
     if (seg === 'standard') return startQuiz({ mode: 'standard' });
     if (seg === 'cumulative') return startQuiz(cumulativeCfg());
     if (seg === 'abbreviations') return startDrill('abbrev');
@@ -575,13 +574,7 @@ document.addEventListener('click', (e) => {
 function startDrill(mode, opts = {}) {
   const n = S.settings.drillSize;
   let items;
-  if (opts && opts.ranked) {
-    // Ranked: 25 random countries that have a shortcut (shortest answer shorter than the name), the same
-    // rules for everyone (no route context, no hints).
-    items = S.C.filter((c) => shortestOption(c.idx).k < normalize(c.name).length).map((c) => c.idx);
-    for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
-    items = items.slice(0, SHORTCUTS_N);
-  } else if (opts && opts.items) items = [...opts.items];
+  if (opts && opts.items) items = [...opts.items];
   else if (mode === 'abbrev') {
     // Only real shortcuts: skip countries whose route type-in is just the name typed out (FRANCE, CHAD).
     // Priority: never drilled, then low perfect-rate / extra keys / slow; a little shuffle for variety.
@@ -592,8 +585,8 @@ function startDrill(mode, opts = {}) {
     for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
   }
   route('drill');
-  setPage(runPath({ drill: mode, ranked: opts?.ranked }), opts?.ranked ? 'Ranked shortcuts' : mode === 'abbrev' ? 'Abbreviations' : 'Weakness');
-  S.run = new DrillRun({ mode, items, cfgMode: mode, ranked: !!opts?.ranked });
+  setPage(runPath({ drill: mode }), mode === 'abbrev' ? 'Abbreviations' : 'Weakness');
+  S.run = new DrillRun({ mode, items, cfgMode: mode });
   S.run.start(); // after S.run is set: the clock loop stops when S.run is another run
 }
 
@@ -610,7 +603,7 @@ class DrillRun {
   render() {
     const weak = this.mode === 'weak';
     app.innerHTML = `
-      <h1>${weak ? 'Weak spots' : this.ranked ? 'Ranked shortcuts' : 'Shortcuts'} <span class="mute small">${this.items.length} items${this.ranked ? ` · shortest answer for each · +${SHORTCUT_PENALTY / 1000} s per longer one · <a href="${lbPath('shortcuts', 'all')}" data-lb="shortcuts:all">leaderboard</a>` : ''}</span></h1>
+      <h1>${weak ? 'Weak spots' : 'Shortcuts'} <span class="mute small">${this.items.length} items</span></h1>
       <div class="drill">
         <div>
           <div class="prompt overlay">
@@ -655,21 +648,18 @@ class DrillRun {
     this.cur = i;
     this.step = S.stepOf[i];
     this.expK = this.step.k;
-    // Ranked: every other country counts as guessed, so any accepted answer works and the target is
-    // simply the shortest one.
-    if (this.ranked) { const o = shortestOption(i); this.step = { t: o.t, k: o.k, ids: [i] }; this.expK = o.k; }
     this.tPrompt = performance.now() - this.t0;
     this.result = null;
     this.revealed = false;
-    const pre = this.ranked ? S.C.map((c) => c.idx).filter((j) => j !== i) : S.settings.contextual ? S.C.map((c) => c.idx).filter((j) => S.pos[j] < S.pos[i]) : [];
+    const pre = S.settings.contextual ? S.C.map((c) => c.idx).filter((j) => S.pos[j] < S.pos[i]) : [];
     this.m.reset(pre);
     const c = S.C[i], st = S.cs[i];
     document.getElementById('pregion').textContent = c.region;
     const seen = (st.drills || 0) >= 2;
     const exp = document.getElementById('pexpect');
-    exp.textContent = this.mode === 'weak' || this.ranked ? '' : this.step.t;
+    exp.textContent = this.mode === 'weak' ? '' : this.step.t;
     exp.className = 'expect' + (seen && !this.hintForce ? ' hide' : '');
-    document.getElementById('pmeta').textContent = this.ranked ? `shortest: ${this.expK} keys` : `${this.expK} keys · route step ${S.pos[i] + 1}${this.step.ids.length > 1 ? ' · also credits ' + this.step.ids.filter((j) => j !== i).map((j) => S.C[j].name).join(', ') : ''}`;
+    document.getElementById('pmeta').textContent = `${this.expK} keys · route step ${S.pos[i] + 1}${this.step.ids.length > 1 ? ' · also credits ' + this.step.ids.filter((j) => j !== i).map((j) => S.C[j].name).join(', ') : ''}`;
     S.map.clear();
     if (this.mode === 'weak') {
       this.showName(false);
@@ -695,12 +685,11 @@ class DrillRun {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (e.shiftKey) return this.finish('giveup');
-      this.dispose(); S.run = null; return startDrill(this.mode, { ranked: this.ranked });
+      this.dispose(); S.run = null; return startDrill(this.mode);
     }
     if (e.key === 'Tab') { e.preventDefault(); return this.record('s', ''); }
     if (e.ctrlKey && (e.key === 'h' || e.key === 'H')) {
       e.preventDefault();
-      if (this.ranked) return;
       this.hintForce = !this.hintForce;
       if (this.mode === 'abbrev') document.getElementById('pexpect').classList.toggle('hide', !this.hintForce);
       else this.showName(this.revealed);
@@ -733,9 +722,9 @@ class DrillRun {
     const t = performance.now() - this.t0, i = this.cur;
     this.out.push([S.C[i].id, Math.round(this.tPrompt), Math.round(this.seg.first || t), Math.round(t), this.seg.keys, this.seg.bs, res, typed]);
     const sym = { p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res];
-    const note = res === 'p' ? '' : `${this.ranked ? 'shortest' : 'route'}: <code>${this.step.t}</code>`;
+    const note = res === 'p' ? '' : `route: <code>${this.step.t}</code>`;
     document.getElementById('log').insertAdjacentHTML('afterbegin', `<div><span class="r ${res}">${sym}</span><span style="flex:1">${esc(S.C[i].name)}</span><code>${esc(typed || '—')}</code><span class="num mute">${sec(t - this.tPrompt)}</span><span class="small">${note}</span></div>`);
-    this.msg(res === 'p' ? '' : res === 'o' ? `Valid, but ${this.seg.keys - this.expK > 0 ? '+' + (this.seg.keys - this.expK) + ' keys' : 'corrected'} — ${this.ranked ? 'shortest' : 'route'}: ${this.step.t}` : res === 's' ? `${S.C[i].name}: ${this.step.t}` : '', res === 'p' ? 'good' : 'bad');
+    this.msg(res === 'p' ? '' : res === 'o' ? `Valid, but ${this.seg.keys - this.expK > 0 ? '+' + (this.seg.keys - this.expK) + ' keys' : 'corrected'} — route: ${this.step.t}` : res === 's' ? `${S.C[i].name}: ${this.step.t}` : '', res === 'p' ? 'good' : 'bad');
     this.seg = { keys: 0, bs: 0, first: 0 };
     this.k++;
     this.next();
@@ -744,12 +733,11 @@ class DrillRun {
   finish(reason) {
     if (this.over) return;
     this.over = true;
-    const a = { id: crypto.randomUUID(), v: 1, ts: this.ts, mode: this.mode, meta: this.ranked ? { ranked: true } : {}, dur: Math.round(performance.now() - this.t0), end: reason, items: this.out, kl: this.kl, kd: this.kd, total: this.items.length, done: this.out.length === this.items.length };
+    const a = { id: crypto.randomUUID(), v: 1, ts: this.ts, mode: this.mode, meta: {}, dur: Math.round(performance.now() - this.t0), end: reason, items: this.out, kl: this.kl, kd: this.kd, total: this.items.length, done: this.out.length === this.items.length };
     a.sum = summarize(a, S.data);
     if (this.out.length) { S.attempts.push(a); saveAttempt(a); recompute(); }
     S.run = null; S.view = 'results'; S.keys = {};
-    renderResults({ a, cfg: { drill: this.mode, ranked: this.ranked } });
-    if (this.ranked && this.out.length) submitRun(a);
+    renderResults({ a, cfg: { drill: this.mode } });
   }
 }
 
@@ -760,16 +748,14 @@ function nearest(i, n) {
 
 // ---------- results ----------
 function renderResults({ a, cfg, missed = [], prevPrs, title }) {
-  const retry = () => (cfg.drill ? startDrill(cfg.drill, { ranked: cfg.ranked }) : startQuiz({ ...cfg, go: true }));
+  const retry = () => (cfg.drill ? startDrill(cfg.drill) : startQuiz({ ...cfg, go: true }));
   S.keys = { Enter: retry, r: retry };
   const s = a.sum;
   if (cfg.drill) {
-    const sc = cfg.ranked ? shortcutScore(a) : null;
-    app.innerHTML = `${sc ? `<div class="result"><div class="big"><div class="k">${a.done ? 'score' : 'not finished'}</div><div class="v">${fmt(sc.score)}</div></div><div class="big small"><div class="k">ranked shortcuts</div><div class="v">${fmt(sc.time)}<span> + ${sc.imperfect} × ${SHORTCUT_PENALTY / 1000} s</span></div></div></div>
-      <div class="lbline" id="lbline">${lbBoardOf(a) ? '<span class="mute">leaderboard…</span>' : ''}</div>` : `<h1>${cfg.drill === 'weak' ? 'Weak spots' : 'Shortcuts'} — ${s.found}/${s.total}</h1>`}
+    app.innerHTML = `<h1>${cfg.drill === 'weak' ? 'Weak spots' : 'Shortcuts'} — ${s.found}/${s.total}</h1>
       <div class="cards">${statCard('Perfect', pct(s.perfect / Math.max(1, s.total)), `${s.perfect}/${s.total}`)}${statCard('Avg time', sec(s.avgMs))}${statCard('Keys', s.keys, s.bs ? s.bs + ' backspaces' : '')}${statCard('Duration', fmt(a.dur))}</div>
-      <table class="t"><tr><th></th><th>Country</th><th>Typed</th><th>${cfg.ranked ? 'Shortest' : 'Route'}</th><th class="r">Time</th><th class="r">Keys</th></tr>
-      ${a.items.map(([id, t0, tf, t1, k, bs, res, typed]) => { const c = S.C[S.data.idx[id]]; return `<tr><td class="log"><span class="r ${res}">${{ p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res]}</span></td><td>${esc(c.name)}</td><td><code>${esc(typed)}</code></td><td><code>${cfg.ranked ? shortestOption(c.idx).t : S.stepOf[c.idx].t}</code></td><td class="r">${sec(t1 - t0)}</td><td class="r">${k}${bs ? ` (${bs}⌫)` : ''}</td></tr>`; }).join('')}</table>
+      <table class="t"><tr><th></th><th>Country</th><th>Typed</th><th>Route</th><th class="r">Time</th><th class="r">Keys</th></tr>
+      ${a.items.map(([id, t0, tf, t1, k, bs, res, typed]) => { const c = S.C[S.data.idx[id]]; return `<tr><td class="log"><span class="r ${res}">${{ p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res]}</span></td><td>${esc(c.name)}</td><td><code>${esc(typed)}</code></td><td><code>${S.stepOf[c.idx].t}</code></td><td class="r">${sec(t1 - t0)}</td><td class="r">${k}${bs ? ` (${bs}⌫)` : ''}</td></tr>`; }).join('')}</table>
       <div class="again"><a class="startbar" href="${location.pathname}" data-key="Enter">press <kbd>enter</kbd> to go again</a><a href="./" data-nav="menu" class="home-link"><kbd>esc</kbd> home</a></div>`;
     return;
   }
@@ -834,9 +820,8 @@ function hesTable(an) {
 }
 
 // ---------- leaderboards, accounts, profiles, replays ----------
-const SHORTCUTS_N = 25, SHORTCUT_PENALTY = 2000;
 const LB_BOARDS = [['all', 'all countries'], ...REGION_KEYS.map((r) => [slug(r), r.toLowerCase()])];
-const LB_MODES = [['time30', 'time 30'], ['time60', 'time 60'], ['time120', 'time 120'], ['shortcuts', 'shortcuts'], ['daily', 'daily']];
+const LB_MODES = [['time30', 'time 30'], ['time60', 'time 60'], ['time120', 'time 120'], ['daily', 'daily']];
 const ALL_BOARDS = [...LB_BOARDS, ...LB_MODES];
 const BOARD_LABEL = Object.fromEntries(ALL_BOARDS);
 const PERIODS = [['all', 'all-time'], ['week', 'weekly'], ['day', 'today']];
@@ -851,14 +836,12 @@ function lbPath(board, period) {
 function playPath(board) {
   if (board === 'all') return 'standard/';
   if (isTimedBoard(board)) return 'time/?s=' + board.slice(4);
-  if (board === 'shortcuts') return 'shortcuts/';
   if (board === 'daily') return 'daily/';
   return 'regional/?region=' + board;
 }
 function playBoard(board) {
   if (board === 'all') return startQuiz({ mode: 'standard', go: true });
   if (isTimedBoard(board)) return startQuiz({ mode: 'timed', secs: +board.slice(4), go: true });
-  if (board === 'shortcuts') return startDrill('abbrev', { ranked: true });
   if (board === 'daily') return startQuiz({ mode: 'daily', day: utcDay(), go: true });
   startQuiz({ mode: 'region', region: REGION_KEYS.find((r) => slug(r) === board), go: true });
 }
@@ -872,13 +855,6 @@ function bestTimed(secs, except) {
     if (!best || a.sum.found > best.sum.found || (a.sum.found === best.sum.found && lastCredit(a) < lastCredit(best))) best = a;
   }
   return best;
-}
-const shortestOption = (i) => S.C[i].options.reduce((a, b) => (b.k < a.k ? b : a));
-function shortcutScore(a) {
-  const items = a.items || [];
-  const time = items.length ? items[items.length - 1][3] : 0;
-  const imperfect = items.filter(([id, , , , , bs, res, typed]) => res === 's' || bs > 0 || (typed || '').length > shortestOption(S.data.idx[id]).k).length;
-  return { time, imperfect, score: time + imperfect * SHORTCUT_PENALTY };
 }
 
 // Results: pace (countries over time) for this run against your PR or the ghost you raced.
@@ -906,7 +882,7 @@ function drawLbLine(a, r) {
   if (r.error || r.skipped) { el.innerHTML = `<span class="mute">not on the leaderboard: ${esc(r.error || r.skipped)}</span>`; return; }
   const b = r.board;
   const part = (x, period, label) => (x ? `<a href="${lbPath(b, period)}" data-lb="${b}:${period}" class="${x.improved ? 'up' : ''}"><b>#${x.rank}</b> ${label}</a>` : '');
-  el.innerHTML = `${part(r.alltime, 'all', 'all-time')}${part(r.weekly, 'week', 'weekly')}${part(r.daily, 'day', 'today')}${b !== 'shortcuts' ? `<a href="replay/?id=${encodeURIComponent(a.id)}" data-replay="${esc(a.id)}">watch replay</a>` : ''}`;
+  el.innerHTML = `${part(r.alltime, 'all', 'all-time')}${part(r.weekly, 'week', 'weekly')}${part(r.daily, 'day', 'today')}<a href="replay/?id=${encodeURIComponent(a.id)}" data-replay="${esc(a.id)}">watch replay</a>`;
 }
 
 // Header: your name (to your profile) or a sign-in link.
@@ -950,11 +926,11 @@ async function renderLeaderboard() {
   const when = (ts) => (period === 'day' ? new Date(ts).toLocaleTimeString([], { timeStyle: 'short' }) : new Date(ts).toLocaleDateString([], { dateStyle: 'medium' }));
   const row = (x) => `<tr class="${x.you ? 'you' : ''}"><td class="r num">${x.rank}</td><td><a href="u/?name=${encodeURIComponent(x.name)}" data-profile="${esc(x.name)}">${esc(x.name)}</a></td>
     <td class="r num">${timed ? x.found : fmt(x.dur)}</td>${timed ? `<td class="r num mute">${fmt(x.dur)}</td>` : ''}<td class="r num">${x.wpm != null ? Math.round(x.wpm) : ''}</td><td class="r num">${x.eff != null ? pct(x.eff) : ''}</td><td class="r mute">${when(x.ts)}</td>
-    <td class="r">${b !== 'shortcuts' ? `<a class="watch" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">▶</a>` : ''}${admin ? `<button class="x" data-rm="${esc(x.id)}" title="remove run">×</button>` : ''}</td></tr>`;
+    <td class="r"><a class="watch" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">▶</a>${admin ? `<button class="x" data-rm="${esc(x.id)}" title="remove run">×</button>` : ''}</td></tr>`;
   const left = r.resetsAt ? r.resetsAt - Date.now() : 0, h = Math.floor(left / 3600000), m = Math.floor((left % 3600000) / 60000);
   const resets = r.resetsAt ? ` · resets in ${h >= 24 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h' : h + 'h ' + m + 'm'} (UTC)` : '';
   el.innerHTML = (r.rows.length
-    ? `<table class="t lbt"><tr><th class="r">#</th><th>name</th><th class="r">${timed ? 'countries' : b === 'shortcuts' ? 'score' : 'time'}</th>${timed ? '<th class="r">last at</th>' : ''}<th class="r">wpm</th><th class="r" title="keystroke efficiency">eff</th><th class="r">${period === 'day' ? 'at' : 'date'}</th><th></th></tr>${r.rows.map(row).join('')}${r.you ? `<tr class="gap"><td colspan="${timed ? 8 : 7}">⋯</td></tr>${row(r.you)}` : ''}</table>`
+    ? `<table class="t lbt"><tr><th class="r">#</th><th>name</th><th class="r">${timed ? 'countries' : 'time'}</th>${timed ? '<th class="r">last at</th>' : ''}<th class="r">wpm</th><th class="r" title="keystroke efficiency">eff</th><th class="r">${period === 'day' ? 'at' : 'date'}</th><th></th></tr>${r.rows.map(row).join('')}${r.you ? `<tr class="gap"><td colspan="${timed ? 8 : 7}">⋯</td></tr>${row(r.you)}` : ''}</table>`
     : `<p class="mute">No runs ${period === 'day' ? 'today' : period === 'week' ? 'this week' : 'yet'}.</p>`) +
     `<p class="small mute">${r.total} ${r.total === 1 ? 'player' : 'players'}${resets}</p>`;
 }
@@ -970,7 +946,7 @@ async function renderProfile() {
   const bests = ALL_BOARDS.filter(([b]) => p.bests[b]).map(([b, label]) => {
     const x = p.bests[b];
     const card = statCard(label, scoreOf(b, x), `#${x.rank ?? '–'} · ${new Date(x.ts).toLocaleDateString([], { dateStyle: 'medium' })}`);
-    return b === 'shortcuts' ? card : `<a class="cardlink" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">${card}</a>`;
+    return `<a class="cardlink" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">${card}</a>`;
   }).join('');
   const admin = acc?.admin && !p.you;
   document.querySelector('h1').innerHTML = `${esc(p.name)}${p.banned ? ' <span class="tag bad">banned</span>' : ''}${p.you ? ' <a class="small" href="settings/" data-nav="settings">edit account</a>' : ''}`;
@@ -979,7 +955,7 @@ async function renderProfile() {
     ${admin ? `<p class="row"><button id="adBan">${p.banned ? 'unban' : 'ban'}</button><button id="adRename">rename</button><span class="err" id="adErr"></span></p>` : ''}
     <h2>Personal bests</h2>${bests ? `<div class="cards">${bests}</div>` : '<p class="mute">No ranked runs yet.</p>'}
     ${p.trend.length > 1 ? `<h2>All countries over time</h2>${trendChart(p.trend.map((t) => t.dur), (v) => fmt(v))}` : ''}
-    <h2>Recent ranked runs</h2>${p.recent.length ? `<table class="t"><tr><th>when</th><th>board</th><th class="r">result</th><th class="r">wpm</th><th></th></tr>${p.recent.map((x) => `<tr><td>${new Date(x.ts).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(BOARD_LABEL[x.board] || x.board)}</td><td class="r num">${isTimedBoard(x.board) ? x.found + ' countries' : fmt(x.dur)}</td><td class="r num">${x.wpm != null ? Math.round(x.wpm) : ''}</td><td class="r">${x.board !== 'shortcuts' ? `<a class="watch" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">▶</a>` : ''}</td></tr>`).join('')}</table>` : '<p class="mute">None yet.</p>'}`;
+    <h2>Recent ranked runs</h2>${p.recent.length ? `<table class="t"><tr><th>when</th><th>board</th><th class="r">result</th><th class="r">wpm</th><th></th></tr>${p.recent.map((x) => `<tr><td>${new Date(x.ts).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(BOARD_LABEL[x.board] || x.board)}</td><td class="r num">${isTimedBoard(x.board) ? x.found + ' countries' : fmt(x.dur)}</td><td class="r num">${x.wpm != null ? Math.round(x.wpm) : ''}</td><td class="r"><a class="watch" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">▶</a></td></tr>`).join('')}</table>` : '<p class="mute">None yet.</p>'}`;
   if (admin) {
     const err = document.getElementById('adErr');
     document.getElementById('adBan').onclick = async () => {
