@@ -3,7 +3,7 @@
 # fallback). Pages are listed here and in site/app.js (PAGE and runPath).
 set -euo pipefail
 D="$1"
-for p in leaderboard stats route settings help regional sequence standard abbreviations weakness cumulative; do
+for p in leaderboard typing stats route settings help regional sequence standard abbreviations weakness cumulative; do
   mkdir -p "$D/$p"
   cp "$D/index.html" "$D/$p/index.html"
 done

@@ -3,6 +3,7 @@ import { planSequence } from './plan.js';
 import { loadSettings, saveSettings, allAttempts, saveAttempt, putAttempts, deleteAllLocal, pull, pushOutbox, onSync, syncStatus, syncKey, setSyncKey, validKey, DEFAULT_SETTINGS, lbEligible, lbSubmit, lbBackfill, lbBoard, lbMe, lbSetName } from './store.js';
 import { buildModel, countryStats, prs, summarize, analysis, events, fmt, QUIZ_MODES } from './stats.js';
 import { WorldMap } from './map.js';
+import { TypingRun, typingOptions, typingPath } from './typemode.js';
 
 const V = new URL(import.meta.url).searchParams.get('v') || 'dev';
 const app = document.getElementById('app');
@@ -53,6 +54,7 @@ function openPath() {
     if (seg === 'standard') return startQuiz({ mode: 'standard' });
     if (seg === 'cumulative') return startQuiz(cumulativeCfg());
     if (seg === 'abbreviations') return startDrill('abbrev');
+    if (seg === 'typing') return startTyping(typingOptions(q));
     if (seg === 'weakness') return startDrill('weak');
     route(Object.keys(PAGE).find((v) => PAGE[v] === seg + '/') || 'menu');
   } finally { S.restoring = false; }
@@ -163,12 +165,13 @@ const MODES = [
   ['4', 'sequence/', 'Route', 'Type the fastest order, with hints when you stall.', () => route('pickChunk')],
   ['5', 'weakness/', 'Weak spots', 'Your slowest and most-forgotten countries, on the map.', () => startDrill('weak')],
   ['6', 'cumulative/', 'Build up', 'Add a continent each time you master the last.', () => startQuiz(cumulativeCfg())],
+  ['7', 'typing/', 'Typing', 'Your route type-ins as a word stream: nothing to recall, just the keys.', () => startTyping(typingOptions())],
 ];
 const modeCard = (id, href, name, desc) => `<a class="mode" href="${href}" data-key="${id}"><b>${name}</b><p>${desc}</p></a>`;
 function homeBar() {
   const sel = homeSel();
   const opt = (v, label) => `<button class="opt ${sel === v ? 'on' : ''}" data-key="sel:${v}">${label}</button>`;
-  return `<div class="cfgwrap"><div class="cfg" role="toolbar" aria-label="Quiz">${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}<i></i>${MODES.filter(([k]) => ['3', '4', '5'].includes(k)).map(([k, h, nm]) => `<a class="opt" href="${h}" data-key="mode:${k}">${nm.toLowerCase()}</a>`).join('')}</div></div>`;
+  return `<div class="cfgwrap"><div class="cfg" role="toolbar" aria-label="Quiz">${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}<i></i>${MODES.filter(([k]) => ['3', '4', '5', '7'].includes(k)).map(([k, h, nm]) => `<a class="opt" href="${h}" data-key="mode:${k}">${nm.toLowerCase()}</a>`).join('')}</div></div>`;
 }
 function bindHomeBar() {
   for (const v of ['all', ...REGION_KEYS]) S.keys['sel:' + v] = () => { localStorage.setItem('ctr.homeSel', v); route('menu'); };
@@ -505,6 +508,20 @@ function recordKey(run, e) {
   if (ch === '-') run.seg.bs++;
   run.lastAct = now - run.t0;
 }
+
+// ---------- typing mode (site/typemode.js) ----------
+function startTyping(o) {
+  route('drill');
+  setPage(typingPath(o), 'Typing');
+  S.run = new TypingRun({ S, app, esc, fmt, saveAttempt, recompute, restart: (x) => { if (S.run) S.run.dispose(); S.run = null; startTyping(x); } }, o);
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-typing]');
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  const [k, v] = a.dataset.typing.split(':');
+  startTyping({ ...typingOptions(), [k]: v });
+});
 
 // ---------- drills ----------
 function startDrill(mode, opts = {}) {
