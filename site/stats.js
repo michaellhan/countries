@@ -2,7 +2,7 @@
 // records, and a time-loss breakdown of a run against your theoretical minimum and the target.
 import { TypingModel } from './typing.js';
 
-export const QUIZ_MODES = ['standard', 'region', 'cumulative', 'sequence'];
+export const QUIZ_MODES = ['standard', 'region', 'cumulative', 'sequence', 'timed', 'daily'];
 export const DRILL_MODES = ['abbrev', 'weak'];
 
 // Keylog: one char per key event: a-z/0-9 letters, '-' backspace, '_' space, '.' other, '|' box cleared
@@ -104,7 +104,8 @@ export function countryStats(attempts, data, settings) {
       }
       const active = a.active === 'all' || !a.active ? C.map((c) => c.idx) : a.active.map((id) => idx[id]);
       // A run says you forgot a country only if it ran its course: finished, timed out, or given up late.
-      if (a.end === 'complete' || a.end === 'time' || got.size >= active.length / 2) for (const i of active) { st[i].seen++; st[i].found = ew(st[i].found, got.has(i) ? 1 : 0); }
+      // Timed runs stop at the clock, not at what you know: they never count as forgetting.
+      if (a.mode !== 'timed' && (a.end === 'complete' || a.end === 'time' || got.size >= active.length / 2)) for (const i of active) { st[i].seen++; st[i].found = ew(st[i].found, got.has(i) ? 1 : 0); }
     } else if (DRILL_MODES.includes(a.mode)) {
       for (const [id, t0, tFirst, t1, keys, bs, res] of a.items || []) {
         const s = st[idx[id]];

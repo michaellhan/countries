@@ -14,3 +14,7 @@ routes = [
 binding = "DB"
 database_name = "countries"
 database_id = "ce6140a5-0168-4278-8132-0d84d1a42e40"
+
+[vars]
+# The account with this email (sha-256 of it, lower-cased) gets the admin tools.
+ADMIN_EMAIL_SHA256 = "3a2d5cf2b00f98b696328438d594e21d8fef810a6faca5c9d3057fe0797c9d2a"

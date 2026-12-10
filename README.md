@@ -35,17 +35,32 @@ and checks country centroids against known capitals.
 Static ES modules in `site/` (no build step): `engine.js` (matching), `typing.js` (bigram latency model),
 `plan.js` (type-in choice and route planning), `stats.js` (analytics), `map.js`, `store.js`
 (IndexedDB + sync), `app.js` (UI). Modes: standard, regional, abbreviations, sequence, weakness,
-cumulative. Attempts sync to the `countries` Worker + D1 (`worker/`) under a random sync key.
+timed (30/60/120 s), daily, ranked shortcuts, typing. Attempts sync to the `countries` Worker + D1 (`worker/`) under a random sync key, or under your account when signed in.
+
+## Accounts
+Email + password, like Monkeytype (`worker/auth.js`; `login/`): PBKDF2-SHA256 (100k iterations) via
+WebCrypto, bearer session tokens stored as SHA-256 hashes, 10 wrong passwords per 15 min per email.
+An account owns a sync store, so signed-in history follows you across devices; signing up adopts this
+browser's history. No email verification or password reset yet. Settings: rename, change password
+(signs out other sessions), sign out, delete account (removes runs, scores and synced history).
+The admin is the account whose lowercased email hashes to `ADMIN_EMAIL_SHA256` (`worker/wrangler.toml`
+`[vars]`; locally `admin@dev.test`): it can remove runs, ban/unban and rename players.
 
 ## Leaderboards
-`leaderboard/` (`?board=all|europe|asia|africa|north-america|south-america|oceania`, `&period=daily`):
-best time per player, all time and per UTC day. A player is a sync key, shown as `guest-xxxx` until they
-set a name (unique, 2–20 chars, from the results screen or the leaderboard page). Every completed,
-unassisted all-countries or continent run is sent to `POST /lb/submit`; the Worker
-(`worker/leaderboard.js`) re-plays its answers through `site/engine.js` against the board's countries,
-and rejects it unless every country is credited, the duration matches the last answer and the keystroke
-log, and it is no faster than 60 ms per optimal key. Personal bests from before leaderboards are sent
-once on load.
+`leaderboard/?board=…&period=all|week|day` (UTC days, ISO weeks). Boards: `all`, the six continents,
+`time30`/`time60`/`time120` (most countries named before the buzzer, then the earliest last answer),
+`shortcuts` (25 random countries that have a shortcut, every other country pre-guessed; time to the last
+answer + 2 s per answer longer than the shortest or with a backspace), and `daily` (20 countries seeded
+from the UTC date, the same for everyone; today only). Only signed-in runs rank. Every finished run is
+sent to `POST /lb/submit`; the Worker (`worker/leaderboard.js`) re-plays it through `site/engine.js`
+against the board's countries and rejects it unless every country is credited, the duration matches the
+last answer and the keystroke log, and it is no faster than 60 ms per optimal key. Personal bests from
+before an account existed are sent once after sign-in.
+
+Profiles (`u/?name=`): personal bests with rank, ranked-run count and time, all-countries trend, recent
+runs. Replays (`replay/?id=`) play a ranked run back from its keystroke log at 1/2/4×, and "race this
+run" starts the same mode with it as a ghost (live split against the ghost, ghost count, pace graph on
+the results screen). Phone keyboards that send no key events are handled through `beforeinput`.
 
 `npm run dev` serves the site and runs the Worker locally against a node:sqlite D1 stand-in
 (`tools/dev-server.mjs`, `tools/fake-d1.mjs`) at http://localhost:8790/countries/.

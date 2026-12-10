@@ -1,6 +1,7 @@
 import { normalize, Matcher } from './engine.js';
 import { planSequence } from './plan.js';
-import { loadSettings, saveSettings, allAttempts, saveAttempt, putAttempts, deleteAllLocal, pull, pushOutbox, onSync, syncStatus, syncKey, setSyncKey, validKey, DEFAULT_SETTINGS, lbEligible, lbSubmit, lbBackfill, lbBoard, lbMe, lbSetName } from './store.js';
+import { loadSettings, saveSettings, allAttempts, saveAttempt, putAttempts, deleteAllLocal, pull, pushOutbox, onSync, syncStatus, syncKey, setSyncKey, validKey, DEFAULT_SETTINGS, lbBoardOf, lbSubmit, lbBackfill, lbBoard, lbProfile, lbRun, adminRemoveRun, adminBan, adminRename, account, refreshAccount, signup, login, logout, setName, changePassword, deleteAccount } from './store.js';
+import { dailySet, utcDay } from './daily.js';
 import { buildModel, countryStats, prs, summarize, analysis, events, fmt, QUIZ_MODES } from './stats.js';
 import { WorldMap } from './map.js';
 import { TypingRun, typingOptions, typingPath } from './typemode.js';
@@ -21,10 +22,12 @@ const REGION_KEYS = ['Europe', 'Asia', 'Africa', 'North America', 'South America
 // copies index.html into each folder, so any of these URLs can be loaded, bookmarked or opened in a tab.
 const BASE = new URL('.', document.baseURI).pathname;
 const slug = (r) => r.toLowerCase().replace(/ /g, '-');
-const PAGE = { menu: '', stats: 'stats/', study: 'route/', settings: 'settings/', help: 'help/', pickRegion: 'regional/', pickChunk: 'sequence/', leaderboard: 'leaderboard/' };
-const TITLE = { leaderboard: 'Leaderboard', stats: 'Stats', study: 'Route', settings: 'Settings', help: 'Keys & rules', pickRegion: 'Regional practice', pickChunk: 'Sequence' };
+const PAGE = { menu: '', stats: 'stats/', study: 'route/', settings: 'settings/', help: 'help/', pickRegion: 'regional/', pickChunk: 'sequence/', leaderboard: 'leaderboard/', login: 'login/', profile: 'u/', replay: 'replay/' };
+const TITLE = { leaderboard: 'Leaderboard', login: 'Sign in', profile: 'Profile', replay: 'Replay', stats: 'Stats', study: 'Route', settings: 'Settings', help: 'Keys & rules', pickRegion: 'Regional practice', pickChunk: 'Sequence' };
 function runPath(o) {
-  if (o.drill) return o.drill === 'abbrev' ? 'abbreviations/' : 'weakness/';
+  if (o.drill) return o.ranked ? 'shortcuts/' : o.drill === 'abbrev' ? 'abbreviations/' : 'weakness/';
+  if (o.mode === 'timed') return 'time/?s=' + o.secs;
+  if (o.mode === 'daily') return 'daily/';
   if (o.mode === 'region') return 'regional/?region=' + slug(o.region);
   if (o.mode === 'sequence') return 'sequence/?part=' + (o.chunk || 'full');
   return o.mode + '/'; // standard/, cumulative/
@@ -50,7 +53,12 @@ function openPath() {
       const n = q.get('part') === 'full' ? 0 : +q.get('part');
       if (n === 0 || chunks()[n - 1]) return startQuiz({ mode: 'sequence', chunk: n });
     }
-    if (seg === 'leaderboard') { LB.board = LB_BOARDS.some(([b]) => b === q.get('board')) ? q.get('board') : 'all'; LB.period = q.get('period') === 'daily' ? 'daily' : 'alltime'; }
+    if (seg === 'leaderboard') { LB.board = ALL_BOARDS.some(([b]) => b === q.get('board')) ? q.get('board') : 'all'; LB.period = PERIODS.some(([p]) => p === q.get('period')) ? q.get('period') : 'all'; }
+    if (seg === 'u') S.profileName = q.get('name') || '';
+    if (seg === 'replay') S.replayId = q.get('id') || '';
+    if (seg === 'time' && TIMED.includes(+q.get('s'))) return startQuiz({ mode: 'timed', secs: +q.get('s') });
+    if (seg === 'daily') return startQuiz({ mode: 'daily', day: utcDay() });
+    if (seg === 'shortcuts') return startDrill('abbrev', { ranked: true });
     if (seg === 'standard') return startQuiz({ mode: 'standard' });
     if (seg === 'cumulative') return startQuiz(cumulativeCfg());
     if (seg === 'abbreviations') return startDrill('abbrev');
@@ -84,7 +92,10 @@ async function boot() {
     recompute();
     if (!S.run && ['menu', 'stats', 'study'].includes(S.view)) route(S.view);
   }
-  lbBackfill([S.prs.standard, ...Object.values(S.prs.regions)].filter(Boolean));
+  drawAccount();
+  await refreshAccount();
+  drawAccount();
+  lbBackfill(S.attempts);
 }
 
 function drawSync(st) {
@@ -127,7 +138,14 @@ const regionIds = (r) => S.data.regions.find((x) => x.name === r).ids;
 const mastered = (r) => { const b = S.prs.regions[r]; return b && b.dur <= regionTarget(r) * S.settings.masteryFactor; };
 
 // ---------- routing & keys ----------
+function pagePath(view) {
+  if (view === 'leaderboard') return lbPath(LB.board, LB.period);
+  if (view === 'profile') return 'u/?name=' + encodeURIComponent(S.profileName || '');
+  if (view === 'replay') return 'replay/?id=' + encodeURIComponent(S.replayId || '');
+  return PAGE[view];
+}
 function route(view, arg) {
+  if (S.replay) { S.replay.stop(); S.replay = null; }
   if (S.run) S.run.dispose();
   S.run = null;
   S.view = view;
@@ -136,13 +154,13 @@ function route(view, arg) {
   S.map.reset();
   document.getElementById('maphold').appendChild(S.map.el);
   (VIEWS[view] || VIEWS.menu)(arg);
-  if (view in PAGE) setPage(view === 'leaderboard' ? lbPath(LB.board, LB.period) : PAGE[view], TITLE[view]);
+  if (view in PAGE) setPage(pagePath(view), view === 'profile' ? S.profileName : TITLE[view]);
   window.scrollTo(0, 0);
 }
 document.addEventListener('click', (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; // let the browser open links in a new tab
   const a = e.target.closest('[data-nav]');
-  if (a) { e.preventDefault(); route(a.dataset.nav); }
+  if (a) { e.preventDefault(); if (a.dataset.nav === 'login' && S.view === 'leaderboard') S.loginBack = [LB.board, LB.period]; route(a.dataset.nav); }
   const m = e.target.closest('[data-key]');
   if (m && S.keys[m.dataset.key]) { e.preventDefault(); S.keys[m.dataset.key](); }
 });
@@ -171,20 +189,22 @@ const modeCard = (id, href, name, desc) => `<a class="mode" href="${href}" data-
 function homeBar() {
   const sel = homeSel();
   const opt = (v, label) => `<button class="opt ${sel === v ? 'on' : ''}" data-key="sel:${v}">${label}</button>`;
-  return `<div class="cfgwrap"><div class="cfg" role="toolbar" aria-label="Quiz">${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}<i></i>${MODES.filter(([k]) => ['3', '4', '5', '7'].includes(k)).map(([k, h, nm]) => `<a class="opt" href="${h}" data-key="mode:${k}">${nm.toLowerCase()}</a>`).join('')}</div></div>`;
+  return `<div class="cfgwrap"><div class="cfg" role="toolbar" aria-label="Quiz">${opt('all', 'all countries')}<i></i>${REGION_KEYS.map((r) => opt(r, r.toLowerCase())).join('')}<i></i><span class="optlabel">time</span>${TIMED.map((s) => opt('t' + s, String(s))).join('')}<i></i><a class="opt" href="daily/" data-key="mode:daily">daily</a><i></i>${MODES.filter(([k]) => ['3', '4', '5', '7'].includes(k)).map(([k, h, nm]) => `<a class="opt" href="${h}" data-key="mode:${k}">${nm.toLowerCase()}</a>`).join('')}</div></div>`;
 }
 function bindHomeBar() {
-  for (const v of ['all', ...REGION_KEYS]) S.keys['sel:' + v] = () => { localStorage.setItem('ctr.homeSel', v); route('menu'); };
+  for (const v of ['all', ...REGION_KEYS, ...TIMED.map((s) => 't' + s)]) S.keys['sel:' + v] = () => { localStorage.setItem('ctr.homeSel', v); route('menu'); };
+  S.keys['mode:daily'] = () => startQuiz({ mode: 'daily', day: utcDay(), go: true });
   for (const [k, , , , fn] of MODES) S.keys['mode:' + k] = fn;
 }
-const homeSel = () => { const r = localStorage.getItem('ctr.homeSel'); return REGION_KEYS.includes(r) ? r : 'all'; };
+const TIMED = [30, 60, 120];
+const homeSel = () => { const r = localStorage.getItem('ctr.homeSel'); return REGION_KEYS.includes(r) || TIMED.some((s) => 't' + s === r) ? r : 'all'; };
 function statCard(k, v, s = '', cls = '') { return `<div class="card ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`; }
 
 const VIEWS = {
   // Home is the quiz itself (like Monkeytype): ready to type, picker bar on top.
   menu() {
     const sel = homeSel();
-    startQuiz(sel === 'all' ? { mode: 'standard', home: true } : { mode: 'region', region: sel, home: true });
+    startQuiz(sel === 'all' ? { mode: 'standard', home: true } : sel[0] === 't' ? { mode: 'timed', secs: +sel.slice(1), home: true } : { mode: 'region', region: sel, home: true });
   },
   pickRegion() {
     const ro = regionOrder();
@@ -205,6 +225,9 @@ const VIEWS = {
   drill() {},
   stats() { renderStats(); },
   leaderboard() { renderLeaderboard(); },
+  login() { renderLogin(); },
+  profile() { renderProfile(); },
+  replay() { renderReplay(); },
   study() { renderStudy(); },
   settings() { renderSettings(); },
   help() {
@@ -243,12 +266,13 @@ function startQuiz(o) {
     active = new Set(steps.flatMap((s) => s.ids));
     title = o.chunk ? `Sequence — segment ${o.chunk}` : 'Sequence — full route';
     meta.chunk = o.chunk;
-  }
+  } else if (o.mode === 'timed') { active = new Set(S.C.map((c) => c.idx)); title = `Time ${o.secs < 60 ? o.secs + ' s' : o.secs / 60 + ' min'}`; meta.secs = o.secs; }
+  else if (o.mode === 'daily') { active = new Set(dailySet(o.day, S.C.length)); title = 'Daily challenge · ' + o.day; meta.day = o.day; }
   const first = Math.min(...[...active].map((i) => S.pos[i]));
-  const pre = o.mode === 'standard' || (o.mode === 'sequence' && !o.chunk) ? [] : o.mode === 'sequence' ? S.C.map((c) => c.idx).filter((i) => !active.has(i) && S.pos[i] < first) : preBefore(active);
+  const pre = ['standard', 'timed', 'daily'].includes(o.mode) || (o.mode === 'sequence' && !o.chunk) ? [] : o.mode === 'sequence' ? S.C.map((c) => c.idx).filter((i) => !active.has(i) && S.pos[i] < first) : preBefore(active);
   route('quiz');
   if (o.home) { setPage('', null); bindHomeBar(); } else setPage(runPath(o), title);
-  S.run = new QuizRun({ ...o, title, meta, active, pre, seconds: S.data.seconds });
+  S.run = new QuizRun({ ...o, title, meta, active, pre, seconds: o.mode === 'timed' ? o.secs : S.data.seconds });
 }
 
 class QuizRun {
@@ -269,25 +293,28 @@ class QuizRun {
     this.box.focus();
   }
   referencePace() {
-    // PR run to compare splits against: standard PR for full runs, best regional run for a region.
+    // Run to compare splits against: a ghost you chose to race, else your PR for this mode.
     let pr = null;
-    if (this.mode === 'standard' || (this.mode === 'sequence' && !this.meta.chunk)) pr = S.prs.standard;
+    this.refLabel = this.cfg.ghost ? 'ghost' : 'PR';
+    if (this.cfg.ghost) pr = this.cfg.ghost;
+    else if (this.mode === 'standard' || (this.mode === 'sequence' && !this.meta.chunk)) pr = S.prs.standard;
     else if (this.mode === 'region') pr = S.prs.regions[this.meta.region];
+    else if (this.mode === 'timed') pr = bestTimed(this.meta.secs);
     if (!pr) return null;
     const at = [0];
     for (const e of events(pr, S.data)) for (const _ of e.ids) at.push(e.t);
     return at;
   }
   render() {
-    const groups = this.mode === 'standard' || this.mode === 'sequence' && !this.meta.chunk ? TABLE_GROUPS : null;
+    const groups = this.mode === 'standard' || this.mode === 'timed' || this.mode === 'sequence' && !this.meta.chunk ? TABLE_GROUPS : null;
     const tables = groups
       ? groups.map((g) => `<div class="rt">${g.map((r) => `<h4>${r}</h4><ol>${regionIds(r).map((i) => `<li id="t-${S.C[i].id}"></li>`).join('')}</ol>`).join('')}</div>`).join('')
       : REGION_KEYS.filter((r) => regionIds(r).some((i) => this.active.has(i))).map((r) => `<div class="rt"><h4>${r}</h4><ol>${regionIds(r).filter((i) => this.active.has(i)).map((i) => `<li id="t-${S.C[i].id}"></li>`).join('')}</ol></div>`).join('');
     app.innerHTML = `${this.cfg.home ? homeBar() : ''}
       <div class="quizhead">
-        <div class="timer" id="timer">${S.settings.timer === 'elapsed' ? clock(0) : fmt(this.seconds * 1000, false)}<span class="el" id="el">${S.settings.timer === 'elapsed' ? '' : '0.0'}</span></div>
+        <div class="timer" id="timer">${this.mode === 'timed' ? clock(this.seconds * 1000) : S.settings.timer === 'elapsed' ? clock(0) : fmt(this.seconds * 1000, false)}<span class="el" id="el">${S.settings.timer === 'elapsed' || this.mode === 'timed' ? '' : '0.0'}</span></div>
         <div class="answer"><label for="box">Enter country's name here</label><input id="box" class="runbox" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="start typing"></div>
-        <div class="status"><div><b id="count">0</b> / ${this.total}</div></div>
+        <div class="status"><div><b id="count">0</b> / ${this.total}</div>${this.cfg.ghost ? `<div class="small ghostct">ghost <b id="ghostct">0</b> · ${esc(this.cfg.ghostName || '')}</div>` : ''}</div>
         <div class="status" id="splitbox">${S.settings.showSplits ? '<div class="split" id="split"></div><div class="mute small" id="split2"></div>' : ''}</div>
       </div>
       <div class="msg" id="msg"></div>
@@ -299,7 +326,7 @@ class QuizRun {
       </div>
       <div class="hint ${this.mode === 'sequence' ? '' : 'hidden'}" id="hint"></div>`;
     document.getElementById('mapwrap').appendChild(S.map.el);
-    if (this.mode !== 'standard') {
+    if (this.mode !== 'standard' && this.mode !== 'timed') {
       S.map.dim(this.active);
       for (const i of this.pre) S.map.set(i, 'found');
       if (this.mode !== 'sequence' || this.meta.chunk) S.map.fit([...this.active], 50);
@@ -314,6 +341,8 @@ class QuizRun {
     this.split2El = document.getElementById('split2');
     this.peeksEl = document.getElementById('peeks');
     this.box.addEventListener('input', () => this.onInput());
+    this.box.addEventListener('beforeinput', (e) => this.beforeInput(e));
+    this.ghostEl = document.getElementById('ghostct');
     S.map.onPick = (i) => { if (S.run === this) this.peek(i); };
     const tablesEl = document.getElementById('tables');
     tablesEl.addEventListener('mousedown', (e) => e.preventDefault()); // keep typing focus in the box
@@ -369,7 +398,10 @@ class QuizRun {
   }
   tick() {
     const el = performance.now() - this.t0, left = this.seconds * 1000 - el;
-    if (left <= 0 && S.settings.timer !== 'elapsed') return this.finish('time'); // counting up has no limit
+    const timed = this.mode === 'timed';
+    if (left <= 0 && (timed || S.settings.timer !== 'elapsed')) return this.finish('time'); // counting up has no limit
+    if (this.ghostEl && this.ref) { let n = this.ghostN || 0; while (n + 1 < this.ref.length && this.ref[n + 1] <= el) n++; if (n !== this.ghostN) { this.ghostN = n; this.ghostEl.textContent = n; } }
+    if (timed) { const m = clock(Math.max(0, left)); if (m !== this.timerEl.data) this.timerEl.data = m; return; }
     const main = S.settings.timer === 'elapsed' ? clock(el) : fmt(Math.ceil(left / 1000) * 1000, false);
     if (main !== this.timerEl.data) this.timerEl.data = main;
     const sub = S.settings.timer === 'elapsed' ? (left <= 0 ? "past JetPunk's 15:00" : '') : fmt(el);
@@ -409,8 +441,16 @@ class QuizRun {
       return this.msg(g.length ? 'Already guessed! (' + g.map((i) => S.C[i].name).join(', ') + ')' : 'Not a correct answer', 'bad');
     }
     if (e.metaKey || (e.ctrlKey && e.key !== 'Backspace')) return;
-    recordKey(this, e);
+    this.keyed = recordKey(this, e);
     if (document.activeElement !== this.box) this.box.focus();
+  }
+  // Keyboards that send no key events (most phones, autocomplete) still type: start the run and log
+  // what was typed from the input itself.
+  beforeInput(e) {
+    if (this.over) return;
+    if (!this.started) { this.start(); this.keyed = false; }
+    if (this.keyed) { this.keyed = false; return; }
+    recordInput(this, e);
   }
   onInput() {
     if (!this.started || this.over) return;
@@ -458,7 +498,7 @@ class QuizRun {
     const dT = t - regionScale * this.found;
     if (this.ref && this.ref[this.found] != null) {
       const d = t - this.ref[this.found];
-      this.splitEl.textContent = (d > 0 ? '+' : '−') + Math.abs(d / 1000).toFixed(1) + ' PR';
+      this.splitEl.textContent = (d > 0 ? '+' : '−') + Math.abs(d / 1000).toFixed(1) + ' ' + this.refLabel;
       this.splitEl.className = 'split ' + (d > 0 ? 'behind' : 'ahead');
       this.split2El.textContent = `${dT > 0 ? '+' : '−'}${Math.abs(dT / 1000).toFixed(1)} vs ${fmt(S.settings.targetSec * 1000)} pace`;
     }
@@ -473,7 +513,7 @@ class QuizRun {
     const done = this.found >= this.total;
     const a = {
       id: crypto.randomUUID(), v: 1, ts: this.ts, mode: this.mode, meta: this.meta,
-      active: this.mode === 'standard' ? 'all' : [...this.active].map((i) => S.C[i].id),
+      active: this.mode === 'standard' || this.mode === 'timed' ? 'all' : [...this.active].map((i) => S.C[i].id),
       pre: this.pre.map((i) => S.C[i].id), total: this.total,
       dur: Math.round(done ? this.lastCredit : Math.min(el, this.seconds * 1000)), done, end: reason,
       ev: this.ev, col: this.col, ooo: this.ooo, kl: this.kl, kd: this.kd, tailKeys: this.seg.keys,
@@ -490,15 +530,23 @@ class QuizRun {
     S.view = 'results';
     S.keys = {};
     renderResults({ a, cfg, missed, prevPrs, title: this.title });
-    if (lbEligible(a)) lbSubmit(a).then((r) => drawLbLine(a, r)).catch(() => drawLbLine(a, null));
+    submitRun(a);
   }
 }
 
+const keyChar = (k) => (/[a-z0-9]/i.test(k) ? k.toLowerCase() : k === ' ' ? '_' : '.');
+// Logs a key from its keydown; returns true when it did (an input event follows).
 function recordKey(run, e) {
-  let ch;
-  if (e.key.length === 1) ch = /[a-z0-9]/i.test(e.key) ? e.key.toLowerCase() : e.key === ' ' ? '_' : '.';
-  else if (e.key === 'Backspace' || e.key === 'Delete') ch = '-';
-  else return;
+  if (e.key.length === 1) pushKey(run, keyChar(e.key));
+  else if (e.key === 'Backspace' || e.key === 'Delete') pushKey(run, '-');
+  else return false;
+  return true;
+}
+function recordInput(run, e) {
+  if ((e.inputType || '').startsWith('delete')) return pushKey(run, '-');
+  for (const ch of e.data || '') pushKey(run, keyChar(ch));
+}
+function pushKey(run, ch) {
   const now = performance.now();
   run.kl += ch;
   run.kd.push(Math.round(now - run.lastKeyT));
@@ -527,7 +575,13 @@ document.addEventListener('click', (e) => {
 function startDrill(mode, opts = {}) {
   const n = S.settings.drillSize;
   let items;
-  if (opts && opts.items) items = [...opts.items];
+  if (opts && opts.ranked) {
+    // Ranked: 25 random countries that have a shortcut (shortest answer shorter than the name), the same
+    // rules for everyone (no route context, no hints).
+    items = S.C.filter((c) => shortestOption(c.idx).k < normalize(c.name).length).map((c) => c.idx);
+    for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
+    items = items.slice(0, SHORTCUTS_N);
+  } else if (opts && opts.items) items = [...opts.items];
   else if (mode === 'abbrev') {
     // Only real shortcuts: skip countries whose route type-in is just the name typed out (FRANCE, CHAD).
     // Priority: never drilled, then low perfect-rate / extra keys / slow; a little shuffle for variety.
@@ -538,8 +592,8 @@ function startDrill(mode, opts = {}) {
     for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
   }
   route('drill');
-  setPage(runPath({ drill: mode }), mode === 'abbrev' ? 'Abbreviations' : 'Weakness');
-  S.run = new DrillRun({ mode, items, cfgMode: mode });
+  setPage(runPath({ drill: mode, ranked: opts?.ranked }), opts?.ranked ? 'Ranked shortcuts' : mode === 'abbrev' ? 'Abbreviations' : 'Weakness');
+  S.run = new DrillRun({ mode, items, cfgMode: mode, ranked: !!opts?.ranked });
   S.run.start(); // after S.run is set: the clock loop stops when S.run is another run
 }
 
@@ -556,7 +610,7 @@ class DrillRun {
   render() {
     const weak = this.mode === 'weak';
     app.innerHTML = `
-      <h1>${weak ? 'Weak spots' : 'Shortcuts'} <span class="mute small">${this.items.length} items</span></h1>
+      <h1>${weak ? 'Weak spots' : this.ranked ? 'Ranked shortcuts' : 'Shortcuts'} <span class="mute small">${this.items.length} items${this.ranked ? ` · shortest answer for each · +${SHORTCUT_PENALTY / 1000} s per longer one · <a href="${lbPath('shortcuts', 'all')}" data-lb="shortcuts:all">leaderboard</a>` : ''}</span></h1>
       <div class="drill">
         <div>
           <div class="prompt overlay">
@@ -574,6 +628,7 @@ class DrillRun {
     document.getElementById('mapwrap').appendChild(S.map.el);
     this.box = document.getElementById('box');
     this.box.addEventListener('input', () => this.onInput());
+    this.box.addEventListener('beforeinput', (e) => { if (this.over) return; if (this.keyed) { this.keyed = false; return; } recordInput(this, e); });
     this.msgEl = document.getElementById('msg');
   }
   start() {
@@ -600,18 +655,21 @@ class DrillRun {
     this.cur = i;
     this.step = S.stepOf[i];
     this.expK = this.step.k;
+    // Ranked: every other country counts as guessed, so any accepted answer works and the target is
+    // simply the shortest one.
+    if (this.ranked) { const o = shortestOption(i); this.step = { t: o.t, k: o.k, ids: [i] }; this.expK = o.k; }
     this.tPrompt = performance.now() - this.t0;
     this.result = null;
     this.revealed = false;
-    const pre = S.settings.contextual ? S.C.map((c) => c.idx).filter((j) => S.pos[j] < S.pos[i]) : [];
+    const pre = this.ranked ? S.C.map((c) => c.idx).filter((j) => j !== i) : S.settings.contextual ? S.C.map((c) => c.idx).filter((j) => S.pos[j] < S.pos[i]) : [];
     this.m.reset(pre);
     const c = S.C[i], st = S.cs[i];
     document.getElementById('pregion').textContent = c.region;
     const seen = (st.drills || 0) >= 2;
     const exp = document.getElementById('pexpect');
-    exp.textContent = this.mode === 'weak' ? '' : this.step.t;
+    exp.textContent = this.mode === 'weak' || this.ranked ? '' : this.step.t;
     exp.className = 'expect' + (seen && !this.hintForce ? ' hide' : '');
-    document.getElementById('pmeta').textContent = `${this.expK} keys · route step ${S.pos[i] + 1}${this.step.ids.length > 1 ? ' · also credits ' + this.step.ids.filter((j) => j !== i).map((j) => S.C[j].name).join(', ') : ''}`;
+    document.getElementById('pmeta').textContent = this.ranked ? `shortest: ${this.expK} keys` : `${this.expK} keys · route step ${S.pos[i] + 1}${this.step.ids.length > 1 ? ' · also credits ' + this.step.ids.filter((j) => j !== i).map((j) => S.C[j].name).join(', ') : ''}`;
     S.map.clear();
     if (this.mode === 'weak') {
       this.showName(false);
@@ -637,11 +695,12 @@ class DrillRun {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (e.shiftKey) return this.finish('giveup');
-      this.dispose(); S.run = null; return startDrill(this.mode, true);
+      this.dispose(); S.run = null; return startDrill(this.mode, { ranked: this.ranked });
     }
     if (e.key === 'Tab') { e.preventDefault(); return this.record('s', ''); }
     if (e.ctrlKey && (e.key === 'h' || e.key === 'H')) {
       e.preventDefault();
+      if (this.ranked) return;
       this.hintForce = !this.hintForce;
       if (this.mode === 'abbrev') document.getElementById('pexpect').classList.toggle('hide', !this.hintForce);
       else this.showName(this.revealed);
@@ -649,7 +708,7 @@ class DrillRun {
     }
     if (e.key === 'Enter') return e.preventDefault();
     if (e.metaKey || (e.ctrlKey && e.key !== 'Backspace')) return;
-    recordKey(this, e);
+    this.keyed = recordKey(this, e);
     if (document.activeElement !== this.box) this.box.focus();
   }
   onInput() {
@@ -674,9 +733,9 @@ class DrillRun {
     const t = performance.now() - this.t0, i = this.cur;
     this.out.push([S.C[i].id, Math.round(this.tPrompt), Math.round(this.seg.first || t), Math.round(t), this.seg.keys, this.seg.bs, res, typed]);
     const sym = { p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res];
-    const note = res === 'p' ? '' : `route: <code>${this.step.t}</code>`;
+    const note = res === 'p' ? '' : `${this.ranked ? 'shortest' : 'route'}: <code>${this.step.t}</code>`;
     document.getElementById('log').insertAdjacentHTML('afterbegin', `<div><span class="r ${res}">${sym}</span><span style="flex:1">${esc(S.C[i].name)}</span><code>${esc(typed || '—')}</code><span class="num mute">${sec(t - this.tPrompt)}</span><span class="small">${note}</span></div>`);
-    this.msg(res === 'p' ? '' : res === 'o' ? `Valid, but ${this.seg.keys - this.expK > 0 ? '+' + (this.seg.keys - this.expK) + ' keys' : 'corrected'} — route: ${this.step.t}` : res === 's' ? `${S.C[i].name}: ${this.step.t}` : '', res === 'p' ? 'good' : 'bad');
+    this.msg(res === 'p' ? '' : res === 'o' ? `Valid, but ${this.seg.keys - this.expK > 0 ? '+' + (this.seg.keys - this.expK) + ' keys' : 'corrected'} — ${this.ranked ? 'shortest' : 'route'}: ${this.step.t}` : res === 's' ? `${S.C[i].name}: ${this.step.t}` : '', res === 'p' ? 'good' : 'bad');
     this.seg = { keys: 0, bs: 0, first: 0 };
     this.k++;
     this.next();
@@ -685,11 +744,12 @@ class DrillRun {
   finish(reason) {
     if (this.over) return;
     this.over = true;
-    const a = { id: crypto.randomUUID(), v: 1, ts: this.ts, mode: this.mode, meta: {}, dur: Math.round(performance.now() - this.t0), end: reason, items: this.out, kl: this.kl, kd: this.kd, total: this.items.length, done: this.out.length === this.items.length };
+    const a = { id: crypto.randomUUID(), v: 1, ts: this.ts, mode: this.mode, meta: this.ranked ? { ranked: true } : {}, dur: Math.round(performance.now() - this.t0), end: reason, items: this.out, kl: this.kl, kd: this.kd, total: this.items.length, done: this.out.length === this.items.length };
     a.sum = summarize(a, S.data);
     if (this.out.length) { S.attempts.push(a); saveAttempt(a); recompute(); }
     S.run = null; S.view = 'results'; S.keys = {};
-    renderResults({ a, cfg: { drill: this.mode } });
+    renderResults({ a, cfg: { drill: this.mode, ranked: this.ranked } });
+    if (this.ranked && this.out.length) submitRun(a);
   }
 }
 
@@ -700,14 +760,16 @@ function nearest(i, n) {
 
 // ---------- results ----------
 function renderResults({ a, cfg, missed = [], prevPrs, title }) {
-  const retry = () => (cfg.drill ? startDrill(cfg.drill, true) : startQuiz({ ...cfg, go: true }));
+  const retry = () => (cfg.drill ? startDrill(cfg.drill, { ranked: cfg.ranked }) : startQuiz({ ...cfg, go: true }));
   S.keys = { Enter: retry, r: retry };
   const s = a.sum;
   if (cfg.drill) {
-    app.innerHTML = `<h1>${cfg.drill === 'weak' ? 'Weak spots' : 'Shortcuts'} — ${s.found}/${s.total}</h1>
+    const sc = cfg.ranked ? shortcutScore(a) : null;
+    app.innerHTML = `${sc ? `<div class="result"><div class="big"><div class="k">${a.done ? 'score' : 'not finished'}</div><div class="v">${fmt(sc.score)}</div></div><div class="big small"><div class="k">ranked shortcuts</div><div class="v">${fmt(sc.time)}<span> + ${sc.imperfect} × ${SHORTCUT_PENALTY / 1000} s</span></div></div></div>
+      <div class="lbline" id="lbline">${lbBoardOf(a) ? '<span class="mute">leaderboard…</span>' : ''}</div>` : `<h1>${cfg.drill === 'weak' ? 'Weak spots' : 'Shortcuts'} — ${s.found}/${s.total}</h1>`}
       <div class="cards">${statCard('Perfect', pct(s.perfect / Math.max(1, s.total)), `${s.perfect}/${s.total}`)}${statCard('Avg time', sec(s.avgMs))}${statCard('Keys', s.keys, s.bs ? s.bs + ' backspaces' : '')}${statCard('Duration', fmt(a.dur))}</div>
-      <table class="t"><tr><th></th><th>Country</th><th>Typed</th><th>Route</th><th class="r">Time</th><th class="r">Keys</th></tr>
-      ${a.items.map(([id, t0, tf, t1, k, bs, res, typed]) => { const c = S.C[S.data.idx[id]]; return `<tr><td class="log"><span class="r ${res}">${{ p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res]}</span></td><td>${esc(c.name)}</td><td><code>${esc(typed)}</code></td><td><code>${S.stepOf[c.idx].t}</code></td><td class="r">${sec(t1 - t0)}</td><td class="r">${k}${bs ? ` (${bs}⌫)` : ''}</td></tr>`; }).join('')}</table>
+      <table class="t"><tr><th></th><th>Country</th><th>Typed</th><th>${cfg.ranked ? 'Shortest' : 'Route'}</th><th class="r">Time</th><th class="r">Keys</th></tr>
+      ${a.items.map(([id, t0, tf, t1, k, bs, res, typed]) => { const c = S.C[S.data.idx[id]]; return `<tr><td class="log"><span class="r ${res}">${{ p: '✓', o: '~', c: '✗', s: '→', x: '✗' }[res]}</span></td><td>${esc(c.name)}</td><td><code>${esc(typed)}</code></td><td><code>${cfg.ranked ? shortestOption(c.idx).t : S.stepOf[c.idx].t}</code></td><td class="r">${sec(t1 - t0)}</td><td class="r">${k}${bs ? ` (${bs}⌫)` : ''}</td></tr>`; }).join('')}</table>
       <div class="again"><a class="startbar" href="${location.pathname}" data-key="Enter">press <kbd>enter</kbd> to go again</a><a href="./" data-nav="menu" class="home-link"><kbd>esc</kbd> home</a></div>`;
     return;
   }
@@ -716,16 +778,21 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
   const peeked = (a.peeked || []).map((id) => S.data.idx[id]);
   const isPR = !peeked.length && a.mode === 'standard' && a.done && (!prevPrs.standard || a.dur < prevPrs.standard.dur);
   const isRegionPR = !peeked.length && a.mode === 'region' && a.done && (!prevPrs.regions[a.meta.region] || a.dur < prevPrs.regions[a.meta.region].dur);
+  const timed = a.mode === 'timed', prevTimed = timed ? bestTimed(a.meta.secs, a.id) : null;
+  const isTimedPR = timed && !peeked.length && s.found > 0 && (!prevTimed || s.found > prevTimed.sum.found || (s.found === prevTimed.sum.found && lastCredit(a) < lastCredit(prevTimed)));
+  const ref = cfg.ghost || (a.mode === 'standard' ? prevPrs.standard : a.mode === 'region' ? prevPrs.regions[a.meta.region] : prevTimed);
   if (peeked.length) S.keys['drill:peeked'] = () => startDrill('weak', { items: peeked });
   const tgt = a.mode === 'region' ? regionTarget(a.meta.region) : a.mode === 'standard' || (a.mode === 'sequence' && !a.meta.chunk) ? target : null;
   app.innerHTML = `
     <div class="result">
-      <div class="big"><div class="k">${a.done ? (isPR || isRegionPR ? 'new best' : peeked.length ? 'time · assisted' : 'time') : a.end === 'time' ? 'time up' : 'gave up at'}</div><div class="v ${isPR || isRegionPR ? 'pr' : ''}">${fmt(a.dur)}</div></div>
-      <div class="big"><div class="k">found</div><div class="v">${s.found}<span>/${a.total}</span></div></div>
+      ${timed ? `<div class="big"><div class="k">${isTimedPR ? 'new best' : 'countries'}</div><div class="v ${isTimedPR ? 'pr' : ''}">${s.found}<span> in ${fmt(a.meta.secs * 1000, false)}</span></div></div>`
+      : `<div class="big"><div class="k">${a.done ? (isPR || isRegionPR ? 'new best' : peeked.length ? 'time · assisted' : 'time') : a.end === 'time' ? 'time up' : 'gave up at'}</div><div class="v ${isPR || isRegionPR ? 'pr' : ''}">${fmt(a.dur)}</div></div>
+      <div class="big"><div class="k">found</div><div class="v">${s.found}<span>/${a.total}</span></div></div>`}
       <div class="big small"><div class="k">${esc(title || a.mode)}</div><div class="v">${s.wpm.toFixed(0)}<span> wpm</span></div></div>
     </div>
-    <div class="lbline" id="lbline">${lbEligible(a) ? '<span class="mute">leaderboard…</span>' : ''}</div>
+    <div class="lbline" id="lbline">${lbBoardOf(a) ? '<span class="mute">leaderboard…</span>' : ''}</div>
     <div class="again"><a class="startbar" href="${location.pathname}${location.search}" data-key="Enter">press <kbd>enter</kbd> to play again</a><a href="./" data-nav="menu" class="home-link"><kbd>esc</kbd> home</a></div>
+    ${an.ev.length ? resultChart(a, an, ref, cfg.ghost ? 'ghost · ' + (cfg.ghostName || '') : 'PR') : ''}
     <div class="mapwrap" id="mapwrap"></div>
     ${missed.length ? `<h2>Missed (${missed.length})</h2><p class="missed">${missed.map((i) => esc(S.C[i].name)).join(' · ')}</p>` : ''}
     ${peeked.length ? `<h2>Peeked (${peeked.length})</h2><p class="peeked">${peeked.map((i) => `${esc(S.C[i].name)} <code>${esc(S.stepOf[i].t.toLowerCase())}</code>`).join(' · ')}</p><p><button class="btn" data-key="drill:peeked">drill these</button> <span class="mute small">they also go to the top of weak spots</span></p>` : ''}
@@ -743,7 +810,7 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
     <h2>Biggest hesitations</h2>${hesTable(an)}
     </details>`;
   document.getElementById('mapwrap').appendChild(S.map.el);
-  if (a.mode !== 'standard') S.map.dim(new Set(a.active.map((id) => S.data.idx[id])));
+  if (a.active !== 'all') S.map.dim(new Set(a.active.map((id) => S.data.idx[id])));
   for (const e of an.ev) for (const i of e.ids) S.map.set(i, 'found');
   for (const i of missed) S.map.set(i, 'missed');
 }
@@ -766,69 +833,302 @@ function hesTable(an) {
   return `<table class="t"><tr><th>Before</th><th>Gap</th><th>Then typed</th><th>Country</th><th class="r">At</th></tr>${an.hesPoints.map(({ e, prev }) => `<tr><td class="mute">${prev ? esc(prev.ids.map((i) => S.C[i].name).join(' + ')) : 'start'}</td><td class="r num">${sec(e.hes)}</td><td><code>${esc(e.typed)}</code></td><td>${esc(e.ids.map((i) => S.C[i].name).join(' + '))}</td><td class="r num">${fmt(e.t)}</td></tr>`).join('')}</table>`;
 }
 
-// ---------- leaderboards ----------
+// ---------- leaderboards, accounts, profiles, replays ----------
+const SHORTCUTS_N = 25, SHORTCUT_PENALTY = 2000;
 const LB_BOARDS = [['all', 'all countries'], ...REGION_KEYS.map((r) => [slug(r), r.toLowerCase()])];
-const LB = { board: 'all', period: 'alltime' };
-const lbPath = (board, period) => 'leaderboard/' + (board === 'all' && period === 'alltime' ? '' : '?' + new URLSearchParams({ ...(board !== 'all' && { board }), ...(period === 'daily' && { period }) }));
-const ordinal = (n) => '#' + n;
-const boardOfRun = (a) => (a.mode === 'standard' ? 'all' : slug(a.meta.region));
+const LB_MODES = [['time30', 'time 30'], ['time60', 'time 60'], ['time120', 'time 120'], ['shortcuts', 'shortcuts'], ['daily', 'daily']];
+const ALL_BOARDS = [...LB_BOARDS, ...LB_MODES];
+const BOARD_LABEL = Object.fromEntries(ALL_BOARDS);
+const PERIODS = [['all', 'all-time'], ['week', 'weekly'], ['day', 'today']];
+const LB = { board: 'all', period: 'all' };
+const isTimedBoard = (b) => /^time\d+$/.test(b);
+function lbPath(board, period) {
+  const q = new URLSearchParams();
+  if (board !== 'all') q.set('board', board);
+  if (period !== 'all' && board !== 'daily') q.set('period', period);
+  return 'leaderboard/' + (q.size ? '?' + q : '');
+}
+function playPath(board) {
+  if (board === 'all') return 'standard/';
+  if (isTimedBoard(board)) return 'time/?s=' + board.slice(4);
+  if (board === 'shortcuts') return 'shortcuts/';
+  if (board === 'daily') return 'daily/';
+  return 'regional/?region=' + board;
+}
+function playBoard(board) {
+  if (board === 'all') return startQuiz({ mode: 'standard', go: true });
+  if (isTimedBoard(board)) return startQuiz({ mode: 'timed', secs: +board.slice(4), go: true });
+  if (board === 'shortcuts') return startDrill('abbrev', { ranked: true });
+  if (board === 'daily') return startQuiz({ mode: 'daily', day: utcDay(), go: true });
+  startQuiz({ mode: 'region', region: REGION_KEYS.find((r) => slug(r) === board), go: true });
+}
+const scoreOf = (board, x) => (isTimedBoard(board) ? `${x.found}` : fmt(x.dur));
+const lastCredit = (a) => (a.ev && a.ev.length ? a.ev[a.ev.length - 1][0] : Infinity);
+// Best timed run in this browser: most countries, then the earliest last answer.
+function bestTimed(secs, except) {
+  let best = null;
+  for (const a of S.attempts) {
+    if (a.mode !== 'timed' || a.meta?.secs !== secs || a.id === except || (a.peeked && a.peeked.length) || !a.ev?.length) continue;
+    if (!best || a.sum.found > best.sum.found || (a.sum.found === best.sum.found && lastCredit(a) < lastCredit(best))) best = a;
+  }
+  return best;
+}
+const shortestOption = (i) => S.C[i].options.reduce((a, b) => (b.k < a.k ? b : a));
+function shortcutScore(a) {
+  const items = a.items || [];
+  const time = items.length ? items[items.length - 1][3] : 0;
+  const imperfect = items.filter(([id, , , , , bs, res, typed]) => res === 's' || bs > 0 || (typed || '').length > shortestOption(S.data.idx[id]).k).length;
+  return { time, imperfect, score: time + imperfect * SHORTCUT_PENALTY };
+}
 
-// Results: where this run landed, and a name box for players still shown as guest-xxxx.
+// Results: pace (countries over time) for this run against your PR or the ghost you raced.
+function resultChart(a, an, ref, refLabel) {
+  let maxT = a.mode === 'timed' ? a.meta.secs * 1000 : a.dur;
+  const toEnd = (pts) => (a.mode === 'timed' && pts.length ? [...pts, [maxT, pts[pts.length - 1][1]]] : pts);
+  const series = [{ pts: toEnd(an.pace), color: '#e2b714', label: 'this run' }];
+  if (ref && ref.id !== a.id && ref.ev?.length) {
+    const pace = analysis(ref, S.data, S.model).pace;
+    series.push({ pts: toEnd(pace), color: '#9b9d9f', label: refLabel + ' ' + (ref.mode === 'timed' ? ref.sum.found : fmt(ref.dur)) });
+    if (a.mode !== 'timed') maxT = Math.max(maxT, ref.dur);
+  }
+  return `<div class="rchart">${paceChart(series, maxT * 1.02, a.total === 196 && a.mode === 'timed' ? Math.max(10, ...series.map((x) => x.pts[x.pts.length - 1][1])) : a.total)}</div>`;
+}
+
+// Sends a finished run to the leaderboard (signed in) and shows where it landed.
+function submitRun(a) {
+  if (!lbBoardOf(a)) return;
+  lbSubmit(a).then((r) => drawLbLine(a, r)).catch((e) => drawLbLine(a, { error: e.message }));
+}
 function drawLbLine(a, r) {
   const el = document.getElementById('lbline');
   if (!el || S.view !== 'results') return;
-  if (!r || r.skipped || !r.alltime) { el.innerHTML = r?.skipped ? `<span class="mute">not on the leaderboard: ${esc(r.skipped)}</span>` : '<span class="mute">leaderboard offline</span>'; return; }
-  const b = boardOfRun(a), at = r.alltime, d = r.daily;
-  const part = (x, period, label) => `<a href="${lbPath(b, period)}" data-lb="${b}:${period}" class="${x.improved && x.best === a.dur ? 'up' : ''}"><b>${ordinal(x.rank)}</b> ${label}</a>`;
-  el.innerHTML = `${part(at, 'alltime', 'all-time')}${d ? part(d, 'daily', 'today') : ''}<span class="mute lbname">as ${esc(r.name)}</span>${r.guest ? nameForm('set a name') : ''}`;
-  bindNameForm(el, () => lbMe().then((m) => { el.querySelector('.lbname').textContent = 'as ' + m.name; }));
+  if (r.guest) { el.innerHTML = `<a href="login/" data-nav="login"><b>sign in</b></a><span class="mute">to save your runs to the leaderboard</span>`; return; }
+  if (r.error || r.skipped) { el.innerHTML = `<span class="mute">not on the leaderboard: ${esc(r.error || r.skipped)}</span>`; return; }
+  const b = r.board;
+  const part = (x, period, label) => (x ? `<a href="${lbPath(b, period)}" data-lb="${b}:${period}" class="${x.improved ? 'up' : ''}"><b>#${x.rank}</b> ${label}</a>` : '');
+  el.innerHTML = `${part(r.alltime, 'all', 'all-time')}${part(r.weekly, 'week', 'weekly')}${part(r.daily, 'day', 'today')}${b !== 'shortcuts' ? `<a href="replay/?id=${encodeURIComponent(a.id)}" data-replay="${esc(a.id)}">watch replay</a>` : ''}`;
 }
-function nameForm(label) {
-  return `<span class="nameform"><input type="text" maxlength="20" placeholder="${label}" autocomplete="off" spellcheck="false" aria-label="Leaderboard name"><button>save</button><span class="err"></span></span>`;
+
+// Header: your name (to your profile) or a sign-in link.
+function drawAccount() {
+  const el = document.getElementById('acct');
+  if (!el) return;
+  const acc = account();
+  el.textContent = acc ? acc.name : 'sign in';
+  el.href = acc ? 'u/?name=' + encodeURIComponent(acc.name) : 'login/';
+  if (acc) { el.dataset.profile = acc.name; delete el.dataset.nav; } else { el.dataset.nav = 'login'; delete el.dataset.profile; }
 }
-function bindNameForm(el, done) {
-  const f = el.querySelector('.nameform');
-  if (!f) return;
-  const inp = f.querySelector('input'), err = f.querySelector('.err');
-  const save = async () => {
-    try { await lbSetName(inp.value); f.remove(); done(); } catch (e) { err.textContent = e.message; }
-  };
-  f.querySelector('button').onclick = save;
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
-}
+
 document.addEventListener('click', (e) => {
-  const a = e.target.closest('[data-lb]');
-  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  const t = e.target.closest('[data-lb], [data-profile], [data-replay], [data-play], [data-rm]');
+  if (!t) return;
   e.preventDefault();
-  [LB.board, LB.period] = a.dataset.lb.split(':');
-  route('leaderboard');
+  if (t.dataset.lb) { [LB.board, LB.period] = t.dataset.lb.split(':'); route('leaderboard'); }
+  else if (t.dataset.profile) { S.profileName = t.dataset.profile; route('profile'); }
+  else if (t.dataset.replay) { S.replayId = t.dataset.replay; route('replay'); }
+  else if (t.dataset.play) playBoard(t.dataset.play);
+  else if (t.dataset.rm && confirm('Remove this run from every leaderboard?')) adminRemoveRun(t.dataset.rm).then(() => S.view === 'leaderboard' && renderLeaderboard(), (err) => alert(err.message));
 });
 
 async function renderLeaderboard() {
-  const opt = (b, p, label, on) => `<a class="opt ${on ? 'on' : ''}" href="${lbPath(b, p)}" data-lb="${b}:${p}">${label}</a>`;
+  const b = LB.board, daily = b === 'daily', period = daily ? 'day' : LB.period;
+  const acc = account();
+  const opt = (bb, p, label, on) => `<a class="opt ${on ? 'on' : ''}" href="${lbPath(bb, p)}" data-lb="${bb}:${p}">${label}</a>`;
   app.innerHTML = `<h1>Leaderboard</h1>
-    <div class="cfgwrap"><div class="cfg" role="toolbar" aria-label="Board">${LB_BOARDS.map(([b, l]) => opt(b, LB.period, l, LB.board === b)).join('')}<i></i>${opt(LB.board, 'alltime', 'all-time', LB.period === 'alltime')}${opt(LB.board, 'daily', 'today', LB.period === 'daily')}</div></div>
-    <div class="lbme" id="lbme"></div>
+    <div class="cfgwrap lbbars"><div class="cfg" role="toolbar" aria-label="Board">${LB_BOARDS.map(([bb, l]) => opt(bb, LB.period, l, b === bb)).join('')}</div>
+    <div class="cfg" role="toolbar" aria-label="Mode">${LB_MODES.map(([bb, l]) => opt(bb, LB.period, l, b === bb)).join('')}${daily ? '' : `<i></i>${PERIODS.map(([p, l]) => opt(b, p, l, period === p)).join('')}`}</div></div>
+    <div class="lbhead"><h2>${esc(BOARD_LABEL[b])}${daily ? ' · ' + utcDay() : ''}</h2><a class="opt" href="${playPath(b)}" data-play="${b}">play →</a>${acc ? '' : `<span class="mute"><a href="login/" data-nav="login">sign in</a> to get on the leaderboard</span>`}</div>
     <div id="lb"><p class="mute">Loading…</p></div>`;
-  const want = `${LB.board}:${LB.period}`;
-  lbMe().then((m) => {
-    const el = document.getElementById('lbme');
-    if (!el || S.view !== 'leaderboard') return;
-    el.innerHTML = `<span class="mute">you</span> <b>${esc(m.name)}</b> ${nameForm(m.guest ? 'set a name' : 'rename')}`;
-    bindNameForm(el, () => S.view === 'leaderboard' && renderLeaderboard());
-  }).catch(() => {});
+  const want = `${b}:${period}`;
   let r;
-  try { r = await lbBoard(LB.board, LB.period); } catch { r = null; }
-  if (S.view !== 'leaderboard' || `${LB.board}:${LB.period}` !== want) return;
+  try { r = await lbBoard(b, period); } catch { r = null; }
+  if (S.view !== 'leaderboard' || `${LB.board}:${daily ? 'day' : LB.period}` !== want) return;
   const el = document.getElementById('lb');
   if (!r) { el.innerHTML = '<p class="err">Leaderboard unavailable.</p>'; return; }
-  const daily = r.period === 'daily';
-  const row = (x) => `<tr class="${x.you ? 'you' : ''}"><td class="r num">${x.rank}</td><td class="${x.guest ? 'mute' : ''}">${esc(x.name)}</td><td class="r num">${fmt(x.dur)}</td><td class="r num">${x.wpm != null ? Math.round(x.wpm) : ''}</td><td class="r num">${x.eff != null ? pct(x.eff) : ''}</td><td class="r mute">${daily ? new Date(x.ts).toLocaleTimeString([], { timeStyle: 'short' }) : new Date(x.ts).toLocaleDateString([], { dateStyle: 'medium' })}</td></tr>`;
-  const left = r.resetsAt - Date.now(), h = Math.floor(left / 3600000), m = Math.floor((left % 3600000) / 60000);
+  const timed = isTimedBoard(b), admin = acc?.admin;
+  const when = (ts) => (period === 'day' ? new Date(ts).toLocaleTimeString([], { timeStyle: 'short' }) : new Date(ts).toLocaleDateString([], { dateStyle: 'medium' }));
+  const row = (x) => `<tr class="${x.you ? 'you' : ''}"><td class="r num">${x.rank}</td><td><a href="u/?name=${encodeURIComponent(x.name)}" data-profile="${esc(x.name)}">${esc(x.name)}</a></td>
+    <td class="r num">${timed ? x.found : fmt(x.dur)}</td>${timed ? `<td class="r num mute">${fmt(x.dur)}</td>` : ''}<td class="r num">${x.wpm != null ? Math.round(x.wpm) : ''}</td><td class="r num">${x.eff != null ? pct(x.eff) : ''}</td><td class="r mute">${when(x.ts)}</td>
+    <td class="r">${b !== 'shortcuts' ? `<a class="watch" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">▶</a>` : ''}${admin ? `<button class="x" data-rm="${esc(x.id)}" title="remove run">×</button>` : ''}</td></tr>`;
+  const left = r.resetsAt ? r.resetsAt - Date.now() : 0, h = Math.floor(left / 3600000), m = Math.floor((left % 3600000) / 60000);
+  const resets = r.resetsAt ? ` · resets in ${h >= 24 ? Math.floor(h / 24) + 'd ' + (h % 24) + 'h' : h + 'h ' + m + 'm'} (UTC)` : '';
   el.innerHTML = (r.rows.length
-    ? `<table class="t lbt"><tr><th class="r">#</th><th>name</th><th class="r">time</th><th class="r">wpm</th><th class="r" title="keystroke efficiency">eff</th><th class="r">${daily ? 'at' : 'date'}</th></tr>${r.rows.map(row).join('')}${r.you ? `<tr class="gap"><td colspan="6">⋯</td></tr>${row(r.you)}` : ''}</table>`
-    : `<p class="mute">No runs ${daily ? 'today' : 'yet'}.</p>`) +
-    `<p class="small mute">${r.total} ${r.total === 1 ? 'player' : 'players'}${daily ? ` · resets in ${h}h ${m}m (00:00 UTC)` : ''} · completed runs without peeks</p>`;
+    ? `<table class="t lbt"><tr><th class="r">#</th><th>name</th><th class="r">${timed ? 'countries' : b === 'shortcuts' ? 'score' : 'time'}</th>${timed ? '<th class="r">last at</th>' : ''}<th class="r">wpm</th><th class="r" title="keystroke efficiency">eff</th><th class="r">${period === 'day' ? 'at' : 'date'}</th><th></th></tr>${r.rows.map(row).join('')}${r.you ? `<tr class="gap"><td colspan="${timed ? 8 : 7}">⋯</td></tr>${row(r.you)}` : ''}</table>`
+    : `<p class="mute">No runs ${period === 'day' ? 'today' : period === 'week' ? 'this week' : 'yet'}.</p>`) +
+    `<p class="small mute">${r.total} ${r.total === 1 ? 'player' : 'players'}${resets}</p>`;
+}
+
+async function renderProfile() {
+  const name = S.profileName || '';
+  app.innerHTML = `<h1>${esc(name)}</h1><div id="prof"><p class="mute">Loading…</p></div>`;
+  let p;
+  try { p = await lbProfile(name); } catch (e) { if (S.view === 'profile') document.getElementById('prof').innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
+  if (S.view !== 'profile' || S.profileName !== name) return;
+  const acc = account();
+  const hours = p.timeMs / 3600000;
+  const bests = ALL_BOARDS.filter(([b]) => p.bests[b]).map(([b, label]) => {
+    const x = p.bests[b];
+    const card = statCard(label, scoreOf(b, x), `#${x.rank ?? '–'} · ${new Date(x.ts).toLocaleDateString([], { dateStyle: 'medium' })}`);
+    return b === 'shortcuts' ? card : `<a class="cardlink" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">${card}</a>`;
+  }).join('');
+  const admin = acc?.admin && !p.you;
+  document.querySelector('h1').innerHTML = `${esc(p.name)}${p.banned ? ' <span class="tag bad">banned</span>' : ''}${p.you ? ' <a class="small" href="settings/" data-nav="settings">edit account</a>' : ''}`;
+  document.getElementById('prof').innerHTML = `
+    <p class="mute">joined ${new Date(p.created).toLocaleDateString([], { dateStyle: 'medium' })} · ${p.attempts} runs · ${p.ranked} ranked · ${hours >= 1 ? hours.toFixed(1) + ' h' : Math.round(hours * 60) + ' min'} on ranked runs</p>
+    ${admin ? `<p class="row"><button id="adBan">${p.banned ? 'unban' : 'ban'}</button><button id="adRename">rename</button><span class="err" id="adErr"></span></p>` : ''}
+    <h2>Personal bests</h2>${bests ? `<div class="cards">${bests}</div>` : '<p class="mute">No ranked runs yet.</p>'}
+    ${p.trend.length > 1 ? `<h2>All countries over time</h2>${trendChart(p.trend.map((t) => t.dur), (v) => fmt(v))}` : ''}
+    <h2>Recent ranked runs</h2>${p.recent.length ? `<table class="t"><tr><th>when</th><th>board</th><th class="r">result</th><th class="r">wpm</th><th></th></tr>${p.recent.map((x) => `<tr><td>${new Date(x.ts).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(BOARD_LABEL[x.board] || x.board)}</td><td class="r num">${isTimedBoard(x.board) ? x.found + ' countries' : fmt(x.dur)}</td><td class="r num">${x.wpm != null ? Math.round(x.wpm) : ''}</td><td class="r">${x.board !== 'shortcuts' ? `<a class="watch" href="replay/?id=${encodeURIComponent(x.id)}" data-replay="${esc(x.id)}" title="watch">▶</a>` : ''}</td></tr>`).join('')}</table>` : '<p class="mute">None yet.</p>'}`;
+  if (admin) {
+    const err = document.getElementById('adErr');
+    document.getElementById('adBan').onclick = async () => {
+      if (!p.banned && !confirm(`Ban ${p.name}? Their leaderboard runs are removed and new ones are refused.`)) return;
+      try { await adminBan(p.name, !p.banned); renderProfile(); } catch (e) { err.textContent = e.message; }
+    };
+    document.getElementById('adRename').onclick = async () => {
+      const nn = prompt('New name for ' + p.name, p.name);
+      if (!nn) return;
+      try { const r = await adminRename(p.name, nn); S.profileName = r.name; route('profile'); } catch (e) { err.textContent = e.message; }
+    };
+  }
+}
+
+function renderLogin() {
+  const acc = account();
+  if (acc) {
+    app.innerHTML = `<h1>Signed in</h1><p>as <a href="u/?name=${encodeURIComponent(acc.name)}" data-profile="${esc(acc.name)}">${esc(acc.name)}</a> · <a href="settings/" data-nav="settings">account settings</a> · <a href="${lbPath('all', 'all')}" data-lb="all:all">leaderboard</a></p>`;
+    return;
+  }
+  app.innerHTML = `<div class="auth">
+    <form class="authbox" id="reg" autocomplete="on"><h2>register</h2>
+      <input name="name" placeholder="username" autocomplete="username" maxlength="20" required>
+      <input name="email" type="email" placeholder="email" autocomplete="email" required>
+      <input name="password" type="password" placeholder="password" autocomplete="new-password" minlength="8" required>
+      <input name="password2" type="password" placeholder="verify password" autocomplete="new-password" minlength="8" required>
+      <button class="primary">sign up</button><div class="err"></div></form>
+    <form class="authbox" id="log" autocomplete="on"><h2>login</h2>
+      <input name="email" type="email" placeholder="email" autocomplete="email" required>
+      <input name="password" type="password" placeholder="password" autocomplete="current-password" required>
+      <button class="primary">sign in</button><div class="err"></div></form>
+    </div>
+    <p class="small mute">An account puts your runs on the leaderboards and keeps your history on every device. There is no password reset yet, so keep your password safe.</p>`;
+  const done = async () => {
+    drawAccount();
+    const r = await pull();
+    if (r.settings) S.settings = r.settings;
+    S.attempts = await allAttempts();
+    recompute();
+    lbBackfill(S.attempts);
+    const back = S.loginBack;
+    S.loginBack = null;
+    if (back) { [LB.board, LB.period] = back; route('leaderboard'); } else route('login');
+  };
+  const wire = (id, fn) => {
+    const f = document.getElementById(id), err = f.querySelector('.err'), btn = f.querySelector('button');
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      btn.disabled = true;
+      try { await fn(Object.fromEntries(new FormData(f))); await done(); } catch (x) { err.textContent = x.message; } finally { btn.disabled = false; }
+    });
+  };
+  wire('reg', (v) => { if (v.password !== v.password2) throw new Error('Passwords do not match.'); return signup(v.email, v.password, v.name); });
+  wire('log', (v) => login(v.email, v.password));
+}
+
+// Replays a leaderboard run key by key, from its stored keystroke log; "race" starts the same mode
+// with that run as a ghost to beat.
+class Replay {
+  constructor(run) {
+    this.run = run;
+    const a = (this.a = run.attempt);
+    this.idx = S.data.idx;
+    this.active = new Set(a.active === 'all' ? S.C.map((c) => c.idx) : a.active.map((id) => this.idx[id]));
+    // Keystrokes with absolute times; credits from the events.
+    let t = 0;
+    this.keys = [...(a.kl || '')].map((ch, n) => ({ ch, t: (t += a.kd?.[n] || 0) }));
+    this.credits = (a.ev || []).map((e) => ({ t: e[0], typed: e[4], ids: e.slice(5).map((id) => this.idx[id]) }));
+    this.end = a.mode === 'timed' ? a.meta.secs * 1000 : a.dur;
+    this.speed = 1; this.pos = 0; this.playing = false;
+  }
+  cfg() {
+    const a = this.a;
+    if (a.mode === 'standard') return { mode: 'standard' };
+    if (a.mode === 'region') return { mode: 'region', region: a.meta.region };
+    if (a.mode === 'timed') return { mode: 'timed', secs: a.meta.secs };
+    if (a.mode === 'daily' && a.meta.day === utcDay()) return { mode: 'daily', day: a.meta.day };
+    return null;
+  }
+  render() {
+    const a = this.a, groups = a.active === 'all' ? TABLE_GROUPS : null, cfg = this.cfg();
+    const tables = groups
+      ? groups.map((g) => `<div class="rt">${g.map((r) => `<h4>${r}</h4><ol>${regionIds(r).map((i) => `<li id="t-${S.C[i].id}"></li>`).join('')}</ol>`).join('')}</div>`).join('')
+      : REGION_KEYS.filter((r) => regionIds(r).some((i) => this.active.has(i))).map((r) => `<div class="rt"><h4>${r}</h4><ol>${regionIds(r).filter((i) => this.active.has(i)).map((i) => `<li id="t-${S.C[i].id}"></li>`).join('')}</ol></div>`).join('');
+    app.innerHTML = `<h1><a href="u/?name=${encodeURIComponent(this.run.name)}" data-profile="${esc(this.run.name)}">${esc(this.run.name)}</a> <span class="mute">${esc(BOARD_LABEL[this.run.board] || this.run.board)} · ${isTimedBoard(this.run.board) ? this.run.found + ' countries' : fmt(this.run.dur)} · ${new Date(a.ts).toLocaleDateString([], { dateStyle: 'medium' })}</span></h1>
+      <div class="cfgwrap"><div class="cfg"><button class="opt" data-key="rp:play" id="rpPlay">pause</button><button class="opt" data-key="rp:restart">restart</button><i></i>${[1, 2, 4].map((x) => `<button class="opt ${x === 1 ? 'on' : ''}" data-key="rp:x${x}" id="rpx${x}">${x}×</button>`).join('')}${cfg ? `<i></i><button class="opt" data-key="rp:race">race this run</button>` : ''}</div></div>
+      <div class="quizhead">
+        <div class="timer" id="timer">${clock(0)}</div>
+        <div class="answer"><label>typing</label><div class="replaybox" id="rpbox"></div></div>
+        <div class="status"><div><b id="count">0</b> / ${a.total}</div></div>
+      </div>
+      <p class="keyline run"><kbd>space</kbd> pause <span>·</span> <kbd>r</kbd> restart <span>·</span> <kbd>1</kbd> <kbd>2</kbd> <kbd>4</kbd> speed</p>
+      <div class="overlay"><div class="mapwrap" id="mapwrap"></div><div class="tables ${groups ? '' : 'cols1'}" id="tables">${tables}</div></div>`;
+    document.getElementById('mapwrap').appendChild(S.map.el);
+    if (a.active !== 'all') { S.map.dim(this.active); S.map.fit([...this.active], 50); }
+    for (const id of a.pre || []) S.map.set(this.idx[id], 'found');
+    this.timerEl = document.getElementById('timer');
+    this.boxEl = document.getElementById('rpbox');
+    this.countEl = document.getElementById('count');
+    const setSpeed = (x) => { this.seek(this.now()); this.speed = x; [1, 2, 4].forEach((y) => document.getElementById('rpx' + y).classList.toggle('on', y === x)); };
+    S.keys = {
+      ' ': () => this.toggle(), 'rp:play': () => this.toggle(), r: () => this.restart(), 'rp:restart': () => this.restart(),
+      1: () => setSpeed(1), 2: () => setSpeed(2), 4: () => setSpeed(4), 'rp:x1': () => setSpeed(1), 'rp:x2': () => setSpeed(2), 'rp:x4': () => setSpeed(4),
+      'rp:race': () => { const c = this.cfg(); if (c) startQuiz({ ...c, go: true, ghost: a, ghostName: this.run.name }); },
+    };
+    this.restart();
+  }
+  now() { return this.playing ? this.base + (performance.now() - this.wall) * this.speed : this.base; }
+  seek(t) { this.base = t; this.wall = performance.now(); }
+  toggle() { if (this.playing) { this.seek(this.now()); this.playing = false; } else { this.playing = true; this.seek(this.base >= this.end ? 0 : this.base); if (this.base === 0) this.reset(); this.loop(); } document.getElementById('rpPlay').textContent = this.playing ? 'pause' : 'play'; }
+  reset() {
+    this.kn = 0; this.cn = 0; this.box = ''; this.found = 0;
+    for (const c of this.credits) for (const i of c.ids) { S.map.set(i, 'found', false); const li = document.getElementById('t-' + S.C[i].id); if (li) { li.textContent = ''; li.className = ''; } }
+    this.countEl.textContent = 0; this.boxEl.textContent = '';
+  }
+  restart() { this.stop(); this.reset(); this.playing = true; this.seek(0); this.loop(); const b = document.getElementById('rpPlay'); if (b) b.textContent = 'pause'; }
+  loop() {
+    const step = () => {
+      if (!this.playing || S.replay !== this) return;
+      const t = Math.min(this.now(), this.end);
+      while (this.kn < this.keys.length && this.keys[this.kn].t <= t) {
+        const { ch } = this.keys[this.kn++];
+        this.box = ch === '|' ? '' : ch === '-' ? this.box.slice(0, -1) : this.box + (ch === '_' ? ' ' : ch === '.' ? '·' : ch);
+      }
+      while (this.cn < this.credits.length && this.credits[this.cn].t <= t) {
+        const c = this.credits[this.cn++];
+        for (const i of c.ids) { S.map.set(i, 'found'); const li = document.getElementById('t-' + S.C[i].id); if (li) { li.textContent = S.C[i].name; li.className = 'found'; } }
+        this.found += c.ids.length;
+        this.countEl.textContent = this.found;
+        if (!this.keys.length) this.box = '';
+      }
+      this.boxEl.textContent = this.box;
+      this.timerEl.textContent = clock(this.a.mode === 'timed' ? Math.max(0, this.end - t) : t);
+      if (t >= this.end) { this.playing = false; this.base = this.end; const b = document.getElementById('rpPlay'); if (b) b.textContent = 'replay'; return; }
+      this.raf = requestAnimationFrame(step);
+    };
+    this.raf = requestAnimationFrame(step);
+  }
+  stop() { this.playing = false; cancelAnimationFrame(this.raf); }
+}
+async function renderReplay() {
+  const id = S.replayId;
+  app.innerHTML = '<p class="mute">Loading…</p>';
+  let run;
+  try { run = await lbRun(id); } catch (e) { if (S.view === 'replay') app.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
+  if (S.view !== 'replay' || S.replayId !== id) return;
+  S.replay = new Replay(run);
+  S.replay.render();
 }
 
 // ---------- charts ----------
@@ -938,8 +1238,13 @@ function renderSettings() {
   const st = S.settings;
   const seqText = currentOrder().map((i) => S.C[i].name).join('\n');
   const pinText = Object.entries(st.pins || {}).map(([id, t]) => `${S.C[S.data.idx[id]]?.name ?? id} = ${t}`).join('\n');
+  const acc = account();
   app.innerHTML = `<h1>Settings</h1>
   <div class="form" id="form">
+    <label>Account</label>${acc ? `<div><div class="row"><span>signed in as <a href="u/?name=${encodeURIComponent(acc.name)}" data-profile="${esc(acc.name)}"><b>${esc(acc.name)}</b></a> <span class="mute">${esc(acc.email || '')}</span></span><button id="signOut">Sign out</button></div>
+      <div class="row" style="margin-top:8px"><input type="text" id="newName" maxlength="20" value="${esc(acc.name)}" style="max-width:220px" autocomplete="username"><button id="saveName">Change name</button></div>
+      <div class="row" style="margin-top:8px"><input type="password" id="curPw" placeholder="current password" autocomplete="current-password" style="max-width:220px"><input type="password" id="newPw" placeholder="new password" autocomplete="new-password" minlength="8" style="max-width:220px"><button id="savePw">Change password</button><button class="danger" id="delAcct">Delete account</button></div>
+      <div class="err" id="acctErr"></div></div>` : `<div class="row"><a href="login/" data-nav="login"><b>sign in or register</b></a><span class="mute">to rank on the leaderboards and sync across devices</span></div>`}
     <label>Target time (seconds)</label><input type="number" id="targetSec" min="30" max="900" value="${st.targetSec}">
     <div class="help">1:47 = 107</div>
     <label>Main timer</label><select id="timer"><option value="countdown" ${st.timer === 'countdown' ? 'selected' : ''}>Count down from 15:00, ends at 0 (JetPunk)</option><option value="elapsed" ${st.timer === 'elapsed' ? 'selected' : ''}>Count up, no limit</option></select>
@@ -958,8 +1263,8 @@ function renderSettings() {
     <div class="help">One per line, all 196</div>
     <label>Pinned type-ins</label><div><textarea id="pins" rows="4" placeholder="Kazakhstan = KAZASTAN">${esc(pinText)}</textarea><div class="row" style="margin-top:6px"><button id="savePins">Save pins</button><span class="err" id="pinErr"></span></div></div>
 
-    <label>Sync key</label><div><div class="row"><input type="text" id="key" value="${esc(syncKey())}" style="max-width:340px;font-family:var(--mono)"><button id="useKey">Use this key</button><button id="copyKey">Copy</button><button id="syncNow">Sync now</button></div><div class="err" id="keyErr"></div></div>
-    <div class="help">Paste on another device to share history. Anyone with the key can edit it.</div>
+    ${acc ? '' : `<label>Sync key</label><div><div class="row"><input type="text" id="key" value="${esc(syncKey())}" style="max-width:340px;font-family:var(--mono)"><button id="useKey">Use this key</button><button id="copyKey">Copy</button><button id="syncNow">Sync now</button></div><div class="err" id="keyErr"></div></div>
+    <div class="help">Paste on another device to share history. Anyone with the key can edit it.</div>`}
     <label>Data</label><div class="row"><button id="export">Export attempts (JSON)</button><label class="row"><input type="file" id="import" accept="application/json"></label><button class="danger" id="wipe">Delete local data</button></div>
   </div>`;
   const $ = (id) => document.getElementById(id);
@@ -1004,7 +1309,18 @@ function renderSettings() {
     $('pinErr').textContent = errs.join('\n');
     if (!errs.length) { S.settings.pins = pins; save(); $('pinErr').textContent = 'Saved.'; }
   };
-  $('useKey').onclick = async () => {
+  if (acc) {
+    const err = $('acctErr');
+    $('signOut').onclick = async () => { if (await logout()) location.reload(); };
+    $('saveName').onclick = async () => { try { const a = await setName($('newName').value.trim()); err.textContent = 'Name changed to ' + a.name + '.'; drawAccount(); } catch (x) { err.textContent = x.message; } };
+    $('savePw').onclick = async () => { try { await changePassword($('curPw').value, $('newPw').value); $('curPw').value = $('newPw').value = ''; err.textContent = 'Password changed. Other devices were signed out.'; } catch (x) { err.textContent = x.message; } };
+    $('delAcct').onclick = async () => {
+      if (!$('curPw').value) { err.textContent = 'Enter your current password to delete the account.'; return; }
+      if (!confirm('Delete your account, every run on the server and all leaderboard entries? This cannot be undone.')) return;
+      try { await deleteAccount($('curPw').value); location.reload(); } catch (x) { err.textContent = x.message; }
+    };
+  }
+  if (!acc) $('useKey').onclick = async () => {
     const k = $('key').value.trim();
     if (!validKey(k)) { $('keyErr').textContent = 'Keys are 20–64 letters, digits, - or _.'; return; }
     setSyncKey(k);
@@ -1014,8 +1330,8 @@ function renderSettings() {
     S.attempts = await allAttempts(); recompute();
     $('keyErr').textContent = `Done: ${r.added} attempts received.`;
   };
-  $('copyKey').onclick = () => navigator.clipboard.writeText(syncKey()).then(() => ($('keyErr').textContent = 'Copied.'));
-  $('syncNow').onclick = async () => { await pushOutbox(); const r = await pull(); S.attempts = await allAttempts(); recompute(); $('keyErr').textContent = `Synced (${r.added} new).`; };
+  if (!acc) $('copyKey').onclick = () => navigator.clipboard.writeText(syncKey()).then(() => ($('keyErr').textContent = 'Copied.'));
+  if (!acc) $('syncNow').onclick = async () => { await pushOutbox(); const r = await pull(); S.attempts = await allAttempts(); recompute(); $('keyErr').textContent = `Synced (${r.added} new).`; };
   $('export').onclick = () => {
     const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), settings: S.settings, attempts: S.attempts })], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'countries-attempts.json'; a.click();

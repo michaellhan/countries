@@ -90,7 +90,7 @@ const setStatus = (s) => { status = { ...status, ...s }; listeners.forEach((f) =
 export const syncStatus = () => status;
 
 async function api(path, opts = {}) {
-  const r = await fetch(API + path, { ...opts, headers: { 'content-type': 'application/json', 'x-sync-key': syncKey(), ...(opts.headers || {}) } });
+  const r = await fetch(API + path, { ...opts, headers: { 'content-type': 'application/json', 'x-sync-key': syncKey(), ...authHeaders(), ...(opts.headers || {}) } });
   if (!r.ok) {
     const body = await r.text().catch(() => '');
     let msg = '';
@@ -169,31 +169,98 @@ export async function pull() {
 }
 window.addEventListener('online', () => pushOutbox());
 
+// ---- accounts ----
+// Signed in, requests carry the session token and sync with the account's store (on every device);
+// the guest sync key is only used until then. Signing out clears this browser's copy, like Monkeytype.
+const SES = 'ctr.session', ACC = 'ctr.account';
+export const session = () => localStorage.getItem(SES);
+export function account() { try { return JSON.parse(localStorage.getItem(ACC) || 'null'); } catch { return null; } }
+const setAccount = (a) => (a ? localStorage.setItem(ACC, JSON.stringify(a)) : localStorage.removeItem(ACC));
+const authHeaders = () => (session() ? { authorization: 'Bearer ' + session() } : {});
+async function authCall(method, path, body) {
+  const r = await fetch(API + path, { method, headers: { 'content-type': 'application/json', 'x-sync-key': syncKey(), ...authHeaders() }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Something went wrong (' + r.status + ').');
+  return j;
+}
+// After signing in: this browser's attempts go into the account, then everything comes back down.
+async function adopt(r, merge) {
+  localStorage.setItem(SES, r.token);
+  setAccount(r.account);
+  localStorage.removeItem(LS.rcv);
+  localStorage.removeItem(LS.profileAt);
+  if (merge) { const all = await allAttempts(); localStorage.setItem(LS.outbox, JSON.stringify(all.map((a) => a.id))); await pushOutbox(); }
+  return r.account;
+}
+export async function signup(email, password, name) { const r = await authCall('POST', '/auth/signup', { email, password, name }); return adopt(r, !r.adopted); }
+export async function login(email, password) { return adopt(await authCall('POST', '/auth/login', { email, password }), true); }
+export async function logout() {
+  await pushOutbox();
+  if (outbox().length && !confirm('Some runs have not reached the server yet and will be lost. Sign out anyway?')) return false;
+  try { await authCall('POST', '/auth/logout'); } catch { /* already signed out */ }
+  for (const k of [SES, ACC, LS.key, LS.rcv, LS.outbox, LS.profileAt, LB_SENT]) localStorage.removeItem(k);
+  await deleteAllLocal();
+  return true;
+}
+export async function refreshAccount() {
+  if (!session()) return null;
+  try { const r = await authCall('GET', '/auth/me'); setAccount(r.account); return r.account; } catch (e) {
+    if (/Not signed in/.test(e.message)) { localStorage.removeItem(SES); setAccount(null); }
+    return account();
+  }
+}
+export async function setName(name) { const r = await authCall('PUT', '/auth/name', { name }); setAccount(r.account); return r.account; }
+export const changePassword = (password, newPassword) => authCall('PUT', '/auth/password', { password, newPassword });
+export async function deleteAccount(password) {
+  await authCall('DELETE', '/auth/account', { password });
+  for (const k of [SES, ACC, LS.key, LS.rcv, LS.outbox, LS.profileAt, LB_SENT]) localStorage.removeItem(k);
+  await deleteAllLocal();
+}
+
 // ---- leaderboards ----
-// Every completed, unassisted all-countries or continent run is sent to /lb/submit; the server
-// re-plays it through the engine and keeps each player's best (all time and per UTC day).
+// Signed-in players' completed, unassisted runs on a leaderboard mode go to /lb/submit; the server
+// re-plays them through the engine and keeps each player's best per board (all time, week, day).
 const LB_SENT = 'ctr.lbSent';
-export const lbEligible = (a) => a && a.done && a.end === 'complete' && !(a.peeked && a.peeked.length) && ((a.mode === 'standard' && a.active === 'all') || (a.mode === 'region' && a.meta?.region));
+const slug = (r) => r.toLowerCase().replace(/ /g, '-');
+export function lbBoardOf(a) {
+  if (!a || (a.peeked && a.peeked.length)) return null;
+  const done = a.done && a.end === 'complete';
+  if (a.mode === 'standard' && a.active === 'all' && done) return 'all';
+  if (a.mode === 'region' && a.meta?.region && done) return slug(a.meta.region);
+  if (a.mode === 'timed' && a.meta?.secs && a.ev?.length) return 'time' + a.meta.secs;
+  if (a.mode === 'abbrev' && a.meta?.ranked && done) return 'shortcuts';
+  if (a.mode === 'daily' && done && a.meta?.day === new Date().toISOString().slice(0, 10)) return 'daily';
+  return null;
+}
+const sentIds = () => JSON.parse(localStorage.getItem(LB_SENT) || '[]');
 export async function lbSubmit(a) {
-  const r = await api('/lb/submit', { method: 'POST', body: JSON.stringify({ attempt: a }) });
-  const sent = JSON.parse(localStorage.getItem(LB_SENT) || '[]');
-  if (!sent.includes(a.id)) localStorage.setItem(LB_SENT, JSON.stringify([...sent, a.id].slice(-50)));
+  if (!session()) return { guest: true };
+  const r = await authCall('POST', '/lb/submit', { attempt: a });
+  if (!sentIds().includes(a.id)) localStorage.setItem(LB_SENT, JSON.stringify([...sentIds(), a.id].slice(-100)));
   return r;
 }
-// Personal bests from before leaderboards existed (or made offline) get sent once.
-export async function lbBackfill(bests) {
-  const sent = JSON.parse(localStorage.getItem(LB_SENT) || '[]');
-  for (const a of bests) if (lbEligible(a) && !sent.includes(a.id)) { try { await lbSubmit(a); } catch { return; } }
+// Each board's best run in this browser goes up once (runs from before signing in or before leaderboards).
+export async function lbBackfill(attempts) {
+  if (!session()) return;
+  const best = {};
+  for (const a of attempts) {
+    const b = lbBoardOf(a);
+    if (!b) continue;
+    const found = a.sum?.found ?? 0, cur = best[b];
+    if (!cur || found > (cur.sum?.found ?? 0) || (found === (cur.sum?.found ?? 0) && a.dur < cur.dur)) best[b] = a;
+  }
+  const sent = sentIds();
+  for (const a of Object.values(best)) if (!sent.includes(a.id)) { try { await lbSubmit(a); } catch { return; } }
 }
-export async function lbBoard(board, period) {
-  const r = await fetch(`${API}/lb?board=${encodeURIComponent(board)}&period=${period}`, { headers: { 'x-sync-key': syncKey() } });
-  if (!r.ok) throw new Error('leaderboard unavailable');
-  return r.json();
-}
-export const lbMe = () => api('/lb/me');
-export async function lbSetName(name) {
-  const r = await fetch(API + '/lb/name', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-sync-key': syncKey() }, body: JSON.stringify({ name }) });
+async function getJson(path) {
+  const r = await fetch(API + path, { headers: authHeaders() });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'could not save name');
-  return j.name;
+  if (!r.ok) throw new Error(j.error || 'unavailable');
+  return j;
 }
+export const lbBoard = (board, period) => getJson(`/lb?board=${encodeURIComponent(board)}&period=${period}`);
+export const lbProfile = (name) => getJson('/lb/profile?name=' + encodeURIComponent(name));
+export const lbRun = (id) => getJson('/lb/run?id=' + encodeURIComponent(id));
+export const adminRemoveRun = (id) => authCall('DELETE', '/lb/admin/run', { id });
+export const adminBan = (name, banned) => authCall('POST', '/lb/admin/ban', { name, banned });
+export const adminRename = (name, newName) => authCall('PUT', '/lb/admin/rename', { name, newName });

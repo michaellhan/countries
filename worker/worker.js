@@ -3,8 +3,11 @@
 //   GET  /countries/api/sync?since=N   -> { attempts, next, more, profile }
 //   POST /countries/api/attempts        { attempts: [...] } (upsert by id, max 50 per call)
 //   PUT  /countries/api/profile         { data, updated }   (last writer wins by `updated`)
-//   /countries/api/lb...                 leaderboards (see leaderboard.js; GET /lb needs no key)
+//   /countries/api/auth/...              accounts (auth.js); a signed-in request (Authorization: Bearer)
+//                                        syncs with its account's store instead of x-sync-key's
+//   /countries/api/lb...                 leaderboards, profiles, replays, admin (leaderboard.js)
 import { handle as leaderboard } from './leaderboard.js';
+import { handleAuth, sessionAccount } from './auth.js';
 const MAX_ATTEMPT = 256 * 1024, MAX_PROFILE = 128 * 1024, PAGE = 200, MAX_ROWS = 50000;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
@@ -20,9 +23,13 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname.replace(/^\/countries\/api/, '') || '/';
     if (path === '/health') return json({ ok: true });
-    const k = await keyHash(req);
+    let k = await keyHash(req);
     try {
+      if (path.startsWith('/auth/')) return (await handleAuth(req, env, path, k, json)) || json({ error: 'not found' }, 404);
       if (path === '/lb' || path.startsWith('/lb/')) return (await leaderboard(req, env, path, k, json)) || json({ error: 'not found' }, 404);
+      const acc = req.headers.has('authorization') ? await sessionAccount(req, env) : null;
+      if (req.headers.has('authorization') && !acc) return json({ error: 'signed out' }, 401);
+      if (acc) k = acc.k;
       if (!k) return json({ error: 'missing or malformed x-sync-key' }, 401);
       if (req.method === 'GET' && path === '/sync') {
         const since = Math.max(0, parseInt(url.searchParams.get('since') || '0', 10) || 0);
