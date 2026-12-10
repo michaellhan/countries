@@ -1,6 +1,6 @@
 import { normalize, Matcher } from './engine.js';
 import { planSequence } from './plan.js';
-import { loadSettings, saveSettings, allAttempts, saveAttempt, putAttempts, deleteAllLocal, pull, pushOutbox, onSync, syncStatus, syncKey, setSyncKey, validKey, DEFAULT_SETTINGS } from './store.js';
+import { loadSettings, saveSettings, allAttempts, saveAttempt, putAttempts, deleteAllLocal, pull, pushOutbox, onSync, syncStatus, syncKey, setSyncKey, validKey, DEFAULT_SETTINGS, lbEligible, lbSubmit, lbBackfill, lbBoard, lbMe, lbSetName } from './store.js';
 import { buildModel, countryStats, prs, summarize, analysis, events, fmt, QUIZ_MODES } from './stats.js';
 import { WorldMap } from './map.js';
 
@@ -20,8 +20,8 @@ const REGION_KEYS = ['Europe', 'Asia', 'Africa', 'North America', 'South America
 // copies index.html into each folder, so any of these URLs can be loaded, bookmarked or opened in a tab.
 const BASE = new URL('.', document.baseURI).pathname;
 const slug = (r) => r.toLowerCase().replace(/ /g, '-');
-const PAGE = { menu: '', stats: 'stats/', study: 'route/', settings: 'settings/', help: 'help/', pickRegion: 'regional/', pickChunk: 'sequence/' };
-const TITLE = { stats: 'Stats', study: 'Route', settings: 'Settings', help: 'Keys & rules', pickRegion: 'Regional practice', pickChunk: 'Sequence' };
+const PAGE = { menu: '', stats: 'stats/', study: 'route/', settings: 'settings/', help: 'help/', pickRegion: 'regional/', pickChunk: 'sequence/', leaderboard: 'leaderboard/' };
+const TITLE = { leaderboard: 'Leaderboard', stats: 'Stats', study: 'Route', settings: 'Settings', help: 'Keys & rules', pickRegion: 'Regional practice', pickChunk: 'Sequence' };
 function runPath(o) {
   if (o.drill) return o.drill === 'abbrev' ? 'abbreviations/' : 'weakness/';
   if (o.mode === 'region') return 'regional/?region=' + slug(o.region);
@@ -49,6 +49,7 @@ function openPath() {
       const n = q.get('part') === 'full' ? 0 : +q.get('part');
       if (n === 0 || chunks()[n - 1]) return startQuiz({ mode: 'sequence', chunk: n });
     }
+    if (seg === 'leaderboard') { LB.board = LB_BOARDS.some(([b]) => b === q.get('board')) ? q.get('board') : 'all'; LB.period = q.get('period') === 'daily' ? 'daily' : 'alltime'; }
     if (seg === 'standard') return startQuiz({ mode: 'standard' });
     if (seg === 'cumulative') return startQuiz(cumulativeCfg());
     if (seg === 'abbreviations') return startDrill('abbrev');
@@ -81,6 +82,7 @@ async function boot() {
     recompute();
     if (!S.run && ['menu', 'stats', 'study'].includes(S.view)) route(S.view);
   }
+  lbBackfill([S.prs.standard, ...Object.values(S.prs.regions)].filter(Boolean));
 }
 
 function drawSync(st) {
@@ -132,7 +134,7 @@ function route(view, arg) {
   S.map.reset();
   document.getElementById('maphold').appendChild(S.map.el);
   (VIEWS[view] || VIEWS.menu)(arg);
-  if (view in PAGE) setPage(PAGE[view], TITLE[view]);
+  if (view in PAGE) setPage(view === 'leaderboard' ? lbPath(LB.board, LB.period) : PAGE[view], TITLE[view]);
   window.scrollTo(0, 0);
 }
 document.addEventListener('click', (e) => {
@@ -199,6 +201,7 @@ const VIEWS = {
   quiz() {},
   drill() {},
   stats() { renderStats(); },
+  leaderboard() { renderLeaderboard(); },
   study() { renderStudy(); },
   settings() { renderSettings(); },
   help() {
@@ -484,6 +487,7 @@ class QuizRun {
     S.view = 'results';
     S.keys = {};
     renderResults({ a, cfg, missed, prevPrs, title: this.title });
+    if (lbEligible(a)) lbSubmit(a).then((r) => drawLbLine(a, r)).catch(() => drawLbLine(a, null));
   }
 }
 
@@ -702,6 +706,7 @@ function renderResults({ a, cfg, missed = [], prevPrs, title }) {
       <div class="big"><div class="k">found</div><div class="v">${s.found}<span>/${a.total}</span></div></div>
       <div class="big small"><div class="k">${esc(title || a.mode)}</div><div class="v">${s.wpm.toFixed(0)}<span> wpm</span></div></div>
     </div>
+    <div class="lbline" id="lbline">${lbEligible(a) ? '<span class="mute">leaderboard…</span>' : ''}</div>
     <div class="again"><a class="startbar" href="${location.pathname}${location.search}" data-key="Enter">press <kbd>enter</kbd> to play again</a><a href="./" data-nav="menu" class="home-link"><kbd>esc</kbd> home</a></div>
     <div class="mapwrap" id="mapwrap"></div>
     ${missed.length ? `<h2>Missed (${missed.length})</h2><p class="missed">${missed.map((i) => esc(S.C[i].name)).join(' · ')}</p>` : ''}
@@ -741,6 +746,71 @@ function breakdownHtml(a, an, tgt) {
 
 function hesTable(an) {
   return `<table class="t"><tr><th>Before</th><th>Gap</th><th>Then typed</th><th>Country</th><th class="r">At</th></tr>${an.hesPoints.map(({ e, prev }) => `<tr><td class="mute">${prev ? esc(prev.ids.map((i) => S.C[i].name).join(' + ')) : 'start'}</td><td class="r num">${sec(e.hes)}</td><td><code>${esc(e.typed)}</code></td><td>${esc(e.ids.map((i) => S.C[i].name).join(' + '))}</td><td class="r num">${fmt(e.t)}</td></tr>`).join('')}</table>`;
+}
+
+// ---------- leaderboards ----------
+const LB_BOARDS = [['all', 'all countries'], ...REGION_KEYS.map((r) => [slug(r), r.toLowerCase()])];
+const LB = { board: 'all', period: 'alltime' };
+const lbPath = (board, period) => 'leaderboard/' + (board === 'all' && period === 'alltime' ? '' : '?' + new URLSearchParams({ ...(board !== 'all' && { board }), ...(period === 'daily' && { period }) }));
+const ordinal = (n) => '#' + n;
+const boardOfRun = (a) => (a.mode === 'standard' ? 'all' : slug(a.meta.region));
+
+// Results: where this run landed, and a name box for players still shown as guest-xxxx.
+function drawLbLine(a, r) {
+  const el = document.getElementById('lbline');
+  if (!el || S.view !== 'results') return;
+  if (!r || r.skipped || !r.alltime) { el.innerHTML = r?.skipped ? `<span class="mute">not on the leaderboard: ${esc(r.skipped)}</span>` : '<span class="mute">leaderboard offline</span>'; return; }
+  const b = boardOfRun(a), at = r.alltime, d = r.daily;
+  const part = (x, period, label) => `<a href="${lbPath(b, period)}" data-lb="${b}:${period}" class="${x.improved && x.best === a.dur ? 'up' : ''}"><b>${ordinal(x.rank)}</b> ${label}</a>`;
+  el.innerHTML = `${part(at, 'alltime', 'all-time')}${d ? part(d, 'daily', 'today') : ''}<span class="mute lbname">as ${esc(r.name)}</span>${r.guest ? nameForm('set a name') : ''}`;
+  bindNameForm(el, () => lbMe().then((m) => { el.querySelector('.lbname').textContent = 'as ' + m.name; }));
+}
+function nameForm(label) {
+  return `<span class="nameform"><input type="text" maxlength="20" placeholder="${label}" autocomplete="off" spellcheck="false" aria-label="Leaderboard name"><button>save</button><span class="err"></span></span>`;
+}
+function bindNameForm(el, done) {
+  const f = el.querySelector('.nameform');
+  if (!f) return;
+  const inp = f.querySelector('input'), err = f.querySelector('.err');
+  const save = async () => {
+    try { await lbSetName(inp.value); f.remove(); done(); } catch (e) { err.textContent = e.message; }
+  };
+  f.querySelector('button').onclick = save;
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-lb]');
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  [LB.board, LB.period] = a.dataset.lb.split(':');
+  route('leaderboard');
+});
+
+async function renderLeaderboard() {
+  const opt = (b, p, label, on) => `<a class="opt ${on ? 'on' : ''}" href="${lbPath(b, p)}" data-lb="${b}:${p}">${label}</a>`;
+  app.innerHTML = `<h1>Leaderboard</h1>
+    <div class="cfgwrap"><div class="cfg" role="toolbar" aria-label="Board">${LB_BOARDS.map(([b, l]) => opt(b, LB.period, l, LB.board === b)).join('')}<i></i>${opt(LB.board, 'alltime', 'all-time', LB.period === 'alltime')}${opt(LB.board, 'daily', 'today', LB.period === 'daily')}</div></div>
+    <div class="lbme" id="lbme"></div>
+    <div id="lb"><p class="mute">Loading…</p></div>`;
+  const want = `${LB.board}:${LB.period}`;
+  lbMe().then((m) => {
+    const el = document.getElementById('lbme');
+    if (!el || S.view !== 'leaderboard') return;
+    el.innerHTML = `<span class="mute">you</span> <b>${esc(m.name)}</b> ${nameForm(m.guest ? 'set a name' : 'rename')}`;
+    bindNameForm(el, () => S.view === 'leaderboard' && renderLeaderboard());
+  }).catch(() => {});
+  let r;
+  try { r = await lbBoard(LB.board, LB.period); } catch { r = null; }
+  if (S.view !== 'leaderboard' || `${LB.board}:${LB.period}` !== want) return;
+  const el = document.getElementById('lb');
+  if (!r) { el.innerHTML = '<p class="err">Leaderboard unavailable.</p>'; return; }
+  const daily = r.period === 'daily';
+  const row = (x) => `<tr class="${x.you ? 'you' : ''}"><td class="r num">${x.rank}</td><td class="${x.guest ? 'mute' : ''}">${esc(x.name)}</td><td class="r num">${fmt(x.dur)}</td><td class="r num">${x.wpm != null ? Math.round(x.wpm) : ''}</td><td class="r num">${x.eff != null ? pct(x.eff) : ''}</td><td class="r mute">${daily ? new Date(x.ts).toLocaleTimeString([], { timeStyle: 'short' }) : new Date(x.ts).toLocaleDateString([], { dateStyle: 'medium' })}</td></tr>`;
+  const left = r.resetsAt - Date.now(), h = Math.floor(left / 3600000), m = Math.floor((left % 3600000) / 60000);
+  el.innerHTML = (r.rows.length
+    ? `<table class="t lbt"><tr><th class="r">#</th><th>name</th><th class="r">time</th><th class="r">wpm</th><th class="r" title="keystroke efficiency">eff</th><th class="r">${daily ? 'at' : 'date'}</th></tr>${r.rows.map(row).join('')}${r.you ? `<tr class="gap"><td colspan="6">⋯</td></tr>${row(r.you)}` : ''}</table>`
+    : `<p class="mute">No runs ${daily ? 'today' : 'yet'}.</p>`) +
+    `<p class="small mute">${r.total} ${r.total === 1 ? 'player' : 'players'}${daily ? ` · resets in ${h}h ${m}m (00:00 UTC)` : ''} · completed runs without peeks</p>`;
 }
 
 // ---------- charts ----------

@@ -3,6 +3,8 @@
 //   GET  /countries/api/sync?since=N   -> { attempts, next, more, profile }
 //   POST /countries/api/attempts        { attempts: [...] } (upsert by id, max 50 per call)
 //   PUT  /countries/api/profile         { data, updated }   (last writer wins by `updated`)
+//   /countries/api/lb...                 leaderboards (see leaderboard.js; GET /lb needs no key)
+import { handle as leaderboard } from './leaderboard.js';
 const MAX_ATTEMPT = 256 * 1024, MAX_PROFILE = 128 * 1024, PAGE = 200, MAX_ROWS = 50000;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
@@ -19,8 +21,9 @@ export default {
     const path = url.pathname.replace(/^\/countries\/api/, '') || '/';
     if (path === '/health') return json({ ok: true });
     const k = await keyHash(req);
-    if (!k) return json({ error: 'missing or malformed x-sync-key' }, 401);
     try {
+      if (path === '/lb' || path.startsWith('/lb/')) return (await leaderboard(req, env, path, k, json)) || json({ error: 'not found' }, 404);
+      if (!k) return json({ error: 'missing or malformed x-sync-key' }, 401);
       if (req.method === 'GET' && path === '/sync') {
         const since = Math.max(0, parseInt(url.searchParams.get('since') || '0', 10) || 0);
         const { results } = await env.DB.prepare('SELECT data, rcv FROM attempts WHERE k = ? AND rcv > ? ORDER BY rcv LIMIT ?').bind(k, since, PAGE + 1).all();

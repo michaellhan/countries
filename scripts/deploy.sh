@@ -4,7 +4,8 @@
 #         GitHub Pages serves it at https://www.michael-han.com/countries/ about a minute later.
 #         Every .js/.css/.json reference gets ?v=<commit> so Cloudflare's hours-long cache never serves
 #         a stale mix of modules.
-#   api   `wrangler deploy` of the sync Worker behind /countries/api/* (only when worker/ changed).
+#   api   `wrangler deploy` of the sync + leaderboard Worker behind /countries/api/* (only when worker/ or
+#         site/engine.js, stats.js, typing.js or data/countries.json changed: the Worker bundles them).
 # Refuses to run with uncommitted changes in what it ships, since the cache-busting version is the commit.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,6 +43,12 @@ deploy_page() {
 
 deploy_api() {
   cd "$HERE/worker"
+  # Schema changes (all CREATE ... IF NOT EXISTS) go to the remote D1 only when schema.sql changed.
+  SUM="$(shasum schema.sql | cut -c1-40)"
+  if [ "$(cat .wrangler/schema.applied 2>/dev/null)" != "$SUM" ]; then
+    npx wrangler d1 execute countries --remote --file schema.sql -y
+    mkdir -p .wrangler && echo "$SUM" > .wrangler/schema.applied
+  fi
   npx wrangler deploy
   cd "$HERE"
 }

@@ -168,3 +168,32 @@ export async function pull() {
   }
 }
 window.addEventListener('online', () => pushOutbox());
+
+// ---- leaderboards ----
+// Every completed, unassisted all-countries or continent run is sent to /lb/submit; the server
+// re-plays it through the engine and keeps each player's best (all time and per UTC day).
+const LB_SENT = 'ctr.lbSent';
+export const lbEligible = (a) => a && a.done && a.end === 'complete' && !(a.peeked && a.peeked.length) && ((a.mode === 'standard' && a.active === 'all') || (a.mode === 'region' && a.meta?.region));
+export async function lbSubmit(a) {
+  const r = await api('/lb/submit', { method: 'POST', body: JSON.stringify({ attempt: a }) });
+  const sent = JSON.parse(localStorage.getItem(LB_SENT) || '[]');
+  if (!sent.includes(a.id)) localStorage.setItem(LB_SENT, JSON.stringify([...sent, a.id].slice(-50)));
+  return r;
+}
+// Personal bests from before leaderboards existed (or made offline) get sent once.
+export async function lbBackfill(bests) {
+  const sent = JSON.parse(localStorage.getItem(LB_SENT) || '[]');
+  for (const a of bests) if (lbEligible(a) && !sent.includes(a.id)) { try { await lbSubmit(a); } catch { return; } }
+}
+export async function lbBoard(board, period) {
+  const r = await fetch(`${API}/lb?board=${encodeURIComponent(board)}&period=${period}`, { headers: { 'x-sync-key': syncKey() } });
+  if (!r.ok) throw new Error('leaderboard unavailable');
+  return r.json();
+}
+export const lbMe = () => api('/lb/me');
+export async function lbSetName(name) {
+  const r = await fetch(API + '/lb/name', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-sync-key': syncKey() }, body: JSON.stringify({ name }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'could not save name');
+  return j.name;
+}

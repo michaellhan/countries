@@ -14,3 +14,33 @@ CREATE TABLE IF NOT EXISTS profiles (
   updated INTEGER NOT NULL,
   data TEXT NOT NULL
 );
+
+-- Leaderboards. A player is a sync key (k); boards are 'all' (196) and one per continent.
+CREATE TABLE IF NOT EXISTS players (
+  k TEXT PRIMARY KEY,
+  name TEXT,                -- null until chosen: shown as guest-xxxx
+  name_lc TEXT UNIQUE,
+  created INTEGER NOT NULL
+);
+-- Best verified run per player per board, all time and per UTC day.
+CREATE TABLE IF NOT EXISTS lb_best (
+  board TEXT NOT NULL,
+  k TEXT NOT NULL,
+  id TEXT NOT NULL,         -- attempt id
+  dur INTEGER NOT NULL,     -- ms
+  ts INTEGER NOT NULL,      -- attempt start (client epoch ms)
+  wpm REAL, eff REAL, keys INTEGER,
+  PRIMARY KEY (board, k)
+);
+CREATE INDEX IF NOT EXISTS lb_best_rank ON lb_best (board, dur, ts);
+CREATE TABLE IF NOT EXISTS lb_daily (
+  board TEXT NOT NULL,
+  day TEXT NOT NULL,        -- YYYY-MM-DD (UTC)
+  k TEXT NOT NULL,
+  id TEXT NOT NULL,
+  dur INTEGER NOT NULL,
+  ts INTEGER NOT NULL,
+  wpm REAL, eff REAL, keys INTEGER,
+  PRIMARY KEY (board, day, k)
+);
+CREATE INDEX IF NOT EXISTS lb_daily_rank ON lb_daily (board, day, dur, ts);

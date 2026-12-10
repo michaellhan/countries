@@ -7,7 +7,8 @@
   },
   "scripts": {
     "build": "node tools/build-map.mjs && node tools/build-data.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "dev": "node tools/dev-server.mjs"
   },
   "author": "",
   "license": "ISC",
