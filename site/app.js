@@ -512,8 +512,9 @@ function startDrill(mode, opts = {}) {
   let items;
   if (opts && opts.items) items = [...opts.items];
   else if (mode === 'abbrev') {
+    // Only real shortcuts: skip countries whose route type-in is just the name typed out (FRANCE, CHAD).
     // Priority: never drilled, then low perfect-rate / extra keys / slow; a little shuffle for variety.
-    items = S.cs.map((s) => ({ i: s.i, p: (s.drills ? 0 : 3) + (1 - (s.perfect ?? 0)) * 2 + (s.extra ?? 0) + (s.time && s.time > s.target ? 1 : 0) + Math.random() * 0.8 }))
+    items = S.cs.filter((s) => S.stepOf[s.i].t !== normalize(S.C[s.i].name)).map((s) => ({ i: s.i, p: (s.drills ? 0 : 3) + (1 - (s.perfect ?? 0)) * 2 + (s.extra ?? 0) + (s.time && s.time > s.target ? 1 : 0) + Math.random() * 0.8 }))
       .sort((a, b) => b.p - a.p).slice(0, n).map((x) => x.i);
   } else {
     items = [...S.cs].sort((a, b) => b.weak - a.weak).slice(0, n).map((s) => s.i);
