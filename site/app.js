@@ -111,8 +111,11 @@ function regionOrder() {
 function currentOrder() {
   const seq = S.settings.sequence;
   if (Array.isArray(seq) && seq.length === S.C.length && new Set(seq).size === seq.length && seq.every((id) => id in S.data.idx)) return seq.map((id) => S.data.idx[id]);
-  const ro = regionOrder();
-  return [...S.data.sequence.order].sort((a, b) => ro.indexOf(S.C[a].region) - ro.indexOf(S.C[b].region));
+  // The recommended order is the world-record route, which crosses continents (opener, Russia with Asia);
+  // regroup it by continent only when the player set their own region order.
+  const r = S.settings.regionOrder;
+  if (!(Array.isArray(r) && r.length === 6 && REGION_KEYS.every((k) => r.includes(k)))) return [...S.data.sequence.order];
+  return [...S.data.sequence.order].sort((a, b) => r.indexOf(S.C[a].region) - r.indexOf(S.C[b].region));
 }
 
 function recompute() {

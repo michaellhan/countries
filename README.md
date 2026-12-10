@@ -21,7 +21,7 @@ in the quiz page. `npm run build` produces:
 
 - `site/data/countries.json`: per country `id, name, region, lat, lon, typeins, accepted, full,
   minKeys, freeKeys, options[]` where each option is `{t: string, k: keys, b: [blocker idx], c: [co-credit
-  idx], n: natural spelling}`; plus `regions`, and a default `sequence` (order, steps, keys).
+  idx], n: natural spelling}`; plus `regions`, and a default `sequence` (order, steps, keys): the 1:47 world-record route (mythicalrocket, read off the video; see `tools/build-data.mjs`) with the planner's type-ins. Settings → Region order regroups it by continent only when set.
   Shortest type-ins are found by enumerating each pattern's language (`tools/regex-nfa.mjs`), then every
   candidate is checked with the real RegExp engine against all 196 answers for prefix collisions.
 - `site/data/map.json`: Miller-projected SVG paths from Natural Earth 1:50m (public domain, via

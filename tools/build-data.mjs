@@ -1,6 +1,6 @@
 // Builds site/data/countries.json: roster, regions, accepted answers, every short valid type-in with its
 // prefix-collision blockers and co-credits (verified with the real RegExp engine), minimum keystrokes,
-// and a default geographic recall sequence. Run after build-map.mjs:  node tools/build-data.mjs
+// and the default recall sequence (the world-record route). Run after build-map.mjs:  node tools/build-data.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { compile, normalize, typeinSource } from '../site/engine.js';
 import { enumerate } from './regex-nfa.mjs';
@@ -70,37 +70,24 @@ for (const c of countries) {
   c.accepted = c.typeins.map((t) => (t.mode === 's' ? t.val + '…' : t.mode === 'c' ? '…' + t.val + '…' : t.mode === 'e' ? '…' + t.val : t.val.replace(/^\^/, '')));
 }
 
-// Default recall order: regions in a geographic loop, each walked as a nearest-neighbour path from a
-// fixed start, then improved with 2-opt (open path) on great-circle distance between centroids.
-const rad = Math.PI / 180;
-const dist = (a, b) => {
-  const p = countries[a], q = countries[b];
-  const h = Math.sin(((q.lat - p.lat) * rad) / 2) ** 2 + Math.cos(p.lat * rad) * Math.cos(q.lat * rad) * Math.sin(((q.lon - p.lon) * rad) / 2) ** 2;
-  return 2 * Math.asin(Math.sqrt(h));
-};
+// Default recall order: the 1:47 world record (mythicalrocket, 2023-04-07,
+// https://www.youtube.com/watch?v=rKmL4o3UL_M), read off the video. A map sweep: Equatorial Guinea and the
+// five stans as an opener, then Oceania, Africa (north, west, central, east, south, islands), North America
+// (mainland, then the Caribbean), South America, Europe (north-west, centre, Baltics to Balkans, Iberia,
+// Greece) and the rest of Asia (Turkey, Russia, Caucasus, Middle East, south, east, south-east). USA (not
+// legible in the video) follows Canada; Taiwan sits where the video shows one unread answer. The planner
+// still picks each type-in (fewest keys at the default speed), so only the recall order is copied.
+const WR_ROUTE = `gq uz kz kg tj tm
+  au pg fm nz sb pw nr mh ki vu tv fj to ws
+  eg ly tn dz ma mr ml ne td sd cv sn gm gn gw sl lr ci bf gh tg bj ng cm cf ss er dj et so ke ug rw bi tz st ga cg cd ao zm mw mz zw bw na za ls sz mg km sc mu
+  ca us mx gt bz hn sv ni cr pa cu bs ht do jm ag dm kn lc vc bb gd tt
+  co ve gy sr ec pe br bo py ar cl uy
+  is ie gb no se fi dk de nl be lu fr ad ch li at pl cz sk hu si it mc sm va mt ee lv lt by ua md ro bg hr ba rs me xk al mk es pt gr
+  tr ru ge am az cy sy lb il jo sa ye om ae qa bh kw iq ir af pk mn cn in np mv lk bt bd mm th la kh vn kp kr jp tw ph my sg bn id tl`.split(/\s+/);
+const REGION_ORDER = ['Oceania', 'Africa', 'North America', 'South America', 'Europe', 'Asia'];
 const byId = Object.fromEntries(countries.map((c) => [c.id, c.idx]));
-const REGION_ORDER = [['Europe', 'is'], ['Asia', 'tr'], ['Oceania', 'au'], ['North America', 'ca'], ['South America', 'co'], ['Africa', 'eg']];
-function tour(ids, start) {
-  const left = new Set(ids); left.delete(start);
-  const path = [start];
-  while (left.size) {
-    const last = path[path.length - 1];
-    let best = null, bd = Infinity;
-    for (const j of left) { const d = dist(last, j); if (d < bd) { bd = d; best = j; } }
-    path.push(best); left.delete(best);
-  }
-  for (let improved = true; improved;) {
-    improved = false;
-    for (let i = 1; i < path.length - 1; i++) for (let j = i + 1; j < path.length; j++) {
-      const a = path[i - 1], b = path[i], c = path[j], d = path[j + 1];
-      const before = dist(a, b) + (d !== undefined ? dist(c, d) : 0);
-      const after = dist(a, c) + (d !== undefined ? dist(b, d) : 0);
-      if (after < before - 1e-9) { path.splice(i, j - i + 1, ...path.slice(i, j + 1).reverse()); improved = true; }
-    }
-  }
-  return path;
-}
-const order = REGION_ORDER.flatMap(([r, s]) => tour(src.regions[r], byId[s]));
+if (new Set(WR_ROUTE).size !== countries.length || WR_ROUTE.some((id) => !(id in byId))) throw new Error('WR_ROUTE must list every country once');
+const order = WR_ROUTE.map((id) => byId[id]);
 const plan = planSequence(order, countries, model);
 
 const out = {
@@ -109,7 +96,7 @@ const out = {
   extracted: src.extracted,
   seconds: src.seconds,
   regions: Object.entries(src.regions).map(([name, ids]) => ({ name, ids })),
-  regionOrder: REGION_ORDER.map(([r]) => r),
+  regionOrder: REGION_ORDER,
   countries: countries.map(({ idx, id, name, region, lat, lon, typeins, accepted, full, minKeys, freeKeys, options }) => ({ idx, id, name, region, lat, lon, typeins, accepted, full, minKeys, freeKeys, options })),
   sequence: { order: plan.steps.map((s) => s.i), steps: plan.steps.map((s) => ({ t: s.t, ids: s.ids })), keys: plan.keys },
 };
