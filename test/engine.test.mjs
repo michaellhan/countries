@@ -43,6 +43,17 @@ test('roster: 196 answers, JetPunk regions 45/48/54/23/12/14, every display name
   }
 });
 
+test('all 196 answers have nonempty, distinct pattern lists', () => {
+  assert.equal(C.length, 196);
+  const patternLists = new Map();
+  for (const c of C) {
+    assert.ok(Array.isArray(c.typeins) && c.typeins.length > 0, `${c.name} has no patterns`);
+    const patternList = JSON.stringify(c.typeins.map(({ mode, val }) => [mode, val]));
+    assert.ok(!patternLists.has(patternList), `${c.name} has the same pattern list as ${patternLists.get(patternList)}`);
+    patternLists.set(patternList, c.name);
+  }
+});
+
 test('JetPunk behaviours observed on the live quiz', () => {
   const m = new Matcher(C);
   m.reset();
@@ -115,6 +126,11 @@ test('brute force: no string of 1-4 letters beats the computed minimum for any c
   for (const c of C) if (best[c.idx] <= 4) assert.ok(c.minKeys <= best[c.idx], `${c.id}: brute ${best[c.idx]} < min ${c.minKeys}`);
   assert.deepEqual(C.filter((c) => c.minKeys <= 3).map((c) => c.id + ':' + c.options[0].t).sort(),
     ['ae:UAE', 'cd:DRC', 'cf:CAR', 'cn:PRC', 'do:DR', 'fm:FSM', 'gb:UK', 'kr:ROK', 'nz:NZ', 'pg:PNG', 'sa:KSA', 'tw:ROC', 'us:USA'].sort());
+});
+
+test('the recommended route includes every country exactly once', () => {
+  const route = data.sequence.steps.flatMap((step) => step.ids);
+  assert.deepEqual(route.sort((a, b) => a - b), C.map((c) => c.idx).sort((a, b) => a - b));
 });
 
 test('the recommended sequence completes the quiz with exactly the planned keystrokes', () => {
