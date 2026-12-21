@@ -907,7 +907,7 @@ document.addEventListener('click', (e) => {
   else if (t.dataset.profile) { S.profileName = t.dataset.profile; route('profile'); }
   else if (t.dataset.replay) { S.replayId = t.dataset.replay; route('replay'); }
   else if (t.dataset.play) playBoard(t.dataset.play);
-  else if (t.dataset.rm && confirm('Remove this run from every leaderboard?')) adminRemoveRun(t.dataset.rm).then(() => S.view === 'leaderboard' && renderLeaderboard(), (err) => alert(err.message));
+  else if (t.dataset.rm) Pickers.ask('Remove this run from every leaderboard?', { ok: 'Remove', danger: true }).then((yes) => yes && adminRemoveRun(t.dataset.rm).then(() => S.view === 'leaderboard' && renderLeaderboard(), (err) => Pickers.tell(err.message)));
 });
 
 async function renderLeaderboard() {
@@ -962,11 +962,11 @@ async function renderProfile() {
   if (admin) {
     const err = document.getElementById('adErr');
     document.getElementById('adBan').onclick = async () => {
-      if (!p.banned && !confirm(`Ban ${p.name}? Their leaderboard runs are removed and new ones are refused.`)) return;
+      if (!p.banned && !(await Pickers.ask(`Ban ${p.name}? Their leaderboard runs are removed and new ones are refused.`, { ok: 'Ban', danger: true }))) return;
       try { await adminBan(p.name, !p.banned); renderProfile(); } catch (e) { err.textContent = e.message; }
     };
     document.getElementById('adRename').onclick = async () => {
-      const nn = prompt('New name for ' + p.name, p.name);
+      const nn = await Pickers.ask('New name for ' + p.name, { input: p.name, ok: 'Rename' });
       if (!nn) return;
       try { const r = await adminRename(p.name, nn); S.profileName = r.name; route('profile'); } catch (e) { err.textContent = e.message; }
     };
@@ -1295,7 +1295,7 @@ function renderSettings() {
     $('savePw').onclick = async () => { try { await changePassword($('curPw').value, $('newPw').value); $('curPw').value = $('newPw').value = ''; err.textContent = 'Password changed. Other devices were signed out.'; } catch (x) { err.textContent = x.message; } };
     $('delAcct').onclick = async () => {
       if (!$('curPw').value) { err.textContent = 'Enter your current password to delete the account.'; return; }
-      if (!confirm('Delete your account, every run on the server and all leaderboard entries? This cannot be undone.')) return;
+      if (!(await Pickers.ask('Delete your account, every run on the server and all leaderboard entries? This cannot be undone.', { ok: 'Delete account', danger: true }))) return;
       try { await deleteAccount($('curPw').value); location.reload(); } catch (x) { err.textContent = x.message; }
     };
   }
@@ -1323,11 +1323,11 @@ function renderSettings() {
       await putAttempts(list);
       for (const a of list) await saveAttempt(a);
       S.attempts = await allAttempts(); recompute();
-      alert(`Imported ${list.length} attempts.`);
-    } catch (err) { alert('Import failed: ' + err.message); }
+      Pickers.tell(`Imported ${list.length} attempts.`);
+    } catch (err) { Pickers.tell('Import failed: ' + err.message); }
   };
   $('wipe').onclick = async () => {
-    if (!confirm('Delete all attempts stored in this browser? Synced copies on the server stay (use a new sync key to start fresh).')) return;
+    if (!(await Pickers.ask('Delete all attempts stored in this browser? Synced copies on the server stay (use a new sync key to start fresh).', { ok: 'Delete', danger: true }))) return;
     await deleteAllLocal(); S.attempts = []; recompute(); renderSettings();
   };
 }

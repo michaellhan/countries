@@ -196,7 +196,7 @@ export async function signup(email, password, name) { const r = await authCall('
 export async function login(email, password) { return adopt(await authCall('POST', '/auth/login', { email, password }), true); }
 export async function logout() {
   await pushOutbox();
-  if (outbox().length && !confirm('Some runs have not reached the server yet and will be lost. Sign out anyway?')) return false;
+  if (outbox().length && !(await Pickers.ask('Some runs have not reached the server yet and will be lost. Sign out anyway?', { ok: 'Sign out', danger: true }))) return false;
   try { await authCall('POST', '/auth/logout'); } catch { /* already signed out */ }
   for (const k of [SES, ACC, LS.key, LS.rcv, LS.outbox, LS.profileAt, LB_SENT]) localStorage.removeItem(k);
   await deleteAllLocal();
